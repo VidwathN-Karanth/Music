@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The name is temporary. Changing these two lines renames the app everywhere. -->
+    <string name="app_name">Swaranjali</string>
+    <string name="app_name_local">ಸ್ವರಾಂಜಲಿ</string>
+</resources>

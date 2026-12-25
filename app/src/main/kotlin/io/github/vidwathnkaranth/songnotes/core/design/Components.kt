@@ -1,0 +1,296 @@
+package io.github.vidwathnkaranth.songnotes.core.design
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+
+@Composable
+fun IconBtn(
+    icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    tint: Color = Ui.c.text, fill: Color = Color.Transparent, enabled: Boolean = true,
+) {
+    Box(
+        modifier.size(Dim.touch).clip(CircleShape).background(fill)
+            .clickable(enabled, onClickLabel = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(Dim.icon).alpha(if (enabled) 1f else .4f), tint) }
+}
+
+@Composable
+fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
+    val c = Ui.c
+    Row(
+        modifier.heightIn(min = Dim.button).alpha(if (enabled) 1f else .45f).clip(Shapes.button).background(c.accent)
+            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = Dim.xl),
+        Arrangement.Center, Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.padding(end = Dim.s).size(Dim.iconSmall), c.onAccent)
+        Text(text, color = c.onAccent, style = Type.button, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun LineButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, small: Boolean = false,
+    selected: Boolean = false, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null,
+) {
+    val c = Ui.c
+    Row(
+        modifier.heightIn(min = if (small) Dim.buttonSmall else Dim.button).alpha(if (enabled) 1f else .45f).clip(Shapes.button)
+            .background(if (selected) c.accent else Color.Transparent)
+            .border(BorderStroke(Dim.stroke, if (selected) c.accent else c.muted), Shapes.button)
+            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = Dim.m),
+        Arrangement.spacedBy(Dim.s, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        leading?.invoke()
+        Text(text, color = if (selected) c.onAccent else c.text, style = if (small) Type.segment else Type.row, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+@Composable
+fun RecordDot(color: Color = Ui.c.record) = Box(Modifier.size(Dim.dot).background(color, CircleShape))
+
+/** The row of joined choices used in Settings, the reader panels and the tablet pane. */
+@Composable
+fun <T> Segments(
+    options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier,
+    track: Color = Ui.c.card, accent: Color = Ui.c.accent, onAccent: Color = Ui.c.onAccent, text: Color = Ui.c.text,
+) {
+    Row(modifier.fillMaxWidth().clip(Shapes.field).background(track).padding(Dim.xs).selectableGroup(), Arrangement.spacedBy(Dim.xs)) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            val fill by animateColorAsState(if (on) accent else accent.copy(alpha = 0f), tween(Motion.QUICK), label = "segment")
+            Box(
+                Modifier.weight(1f).heightIn(min = Dim.touch).clip(Shapes.segment).drawBehind { drawRect(fill) }
+                    .selectable(on, role = Role.RadioButton) { onSelect(value) }.padding(horizontal = Dim.xs),
+                Alignment.Center,
+            ) { Text(label, color = if (on) onAccent else text, style = Type.segment, textAlign = TextAlign.Center) }
+        }
+    }
+}
+
+@Composable
+fun SwitchMark(on: Boolean, accent: Color = Ui.c.accent, onAccent: Color = Ui.c.onAccent, off: Color = Ui.c.muted) {
+    val x by animateDpAsState(if (on) Dim.xl + Dim.xs / 2 else Dim.xs / 2 + Dim.xs, tween(Motion.QUICK), label = "switch")
+    Box(
+        Modifier.size(Dim.huge + Dim.s - Dim.hair * 2, Dim.xxl).clip(Shapes.pill).background(if (on) accent else Color.Transparent)
+            .border(Dim.hair * 2, if (on) accent else off, Shapes.pill),
+        Alignment.CenterStart,
+    ) { Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.size(Dim.iconSmall).background(if (on) onAccent else off, CircleShape)) }
+}
+
+@Composable
+fun SwitchRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Dim.row).alpha(if (enabled) 1f else .45f)
+            .toggleable(on, enabled, role = Role.Switch, onValueChange = onChange).underline().padding(vertical = Dim.s),
+        Arrangement.spacedBy(Dim.l), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ui.c.text, style = Type.row)
+            Text(detail, color = Ui.c.muted, style = Type.small)
+        }
+        SwitchMark(on)
+    }
+}
+
+/** A row that opens something or runs an action. */
+@Composable
+fun ActionRow(title: String, detail: String?, onClick: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Dim.row).clickable(role = Role.Button, onClick = onClick).underline().padding(vertical = Dim.s),
+        Arrangement.spacedBy(Dim.l), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ui.c.text, style = Type.row)
+            if (detail != null) Text(detail, color = Ui.c.muted, style = Type.small)
+        }
+        trailing()
+    }
+}
+
+@Composable
+fun Modifier.underline(color: Color = Ui.c.line) = drawBehind {
+    val h = Dim.hair.toPx()
+    drawLine(color, Offset(0f, size.height - h / 2), Offset(size.width, size.height - h / 2), h)
+}
+
+@Composable
+fun Modifier.overline(color: Color = Ui.c.line) = drawBehind { drawLine(color, Offset.Zero, Offset(size.width, 0f), Dim.hair.toPx()) }
+
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.semantics { heading() }, color = Ui.c.text, style = Type.title)
+
+@Composable
+fun Section(text: String) =
+    Text(text, Modifier.padding(top = Dim.xl).semantics { heading() }, color = Ui.c.accent, style = Type.section)
+
+@Composable
+fun Tags(tags: List<String>, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.FlowRow(modifier, Arrangement.spacedBy(Dim.s), Arrangement.spacedBy(Dim.s)) {
+        tags.forEach { Text(it, Modifier.background(Ui.c.card, Shapes.tag).padding(horizontal = Dim.m, vertical = Dim.xs), color = Ui.c.text, style = Type.small) }
+    }
+}
+
+@Composable
+fun TextInput(
+    value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
+    fill: Color = Ui.c.card, icon: ImageVector? = null, outlined: Boolean = false,
+    capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences, done: ImeAction = ImeAction.Done,
+) {
+    val c = Ui.c
+    val shape = Modifier.clip(Shapes.field).background(fill)
+    BasicTextField(
+        value, onChange, modifier.fillMaxWidth().semantics { contentDescription = hint },
+        textStyle = Type.body.copy(color = c.text), singleLine = true, cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(capitals, imeAction = done),
+    ) { field ->
+        Row(
+            (if (outlined) shape.border(Dim.stroke, c.line, Shapes.field) else shape).heightIn(min = Dim.field).padding(horizontal = Dim.dot),
+            Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
+        ) {
+            if (icon != null) Icon(icon, null, Modifier.size(Dim.iconSmall), c.muted)
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty()) Text(hint, color = c.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                field()
+            }
+            if (value.isNotEmpty() && icon == Icons.Search) {
+                Icon(Icons.Close, "Clear search", Modifier.clip(CircleShape).clickable { onChange("") }.padding(Dim.s).size(Dim.iconSmall), c.muted)
+            }
+        }
+    }
+}
+
+class MenuItem(val label: String, val onClick: () -> Unit)
+
+/** A button that opens a short list of actions. [anchor] receives the function that opens it. */
+@Composable
+fun MenuHost(items: List<MenuItem>, modifier: Modifier = Modifier, anchor: @Composable (open: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        anchor { open = true }
+        DropdownMenu(open, { open = false }, containerColor = Ui.c.card, shape = Shapes.field) {
+            items.forEach { item ->
+                DropdownMenuItem(
+                    { Text(item.label, color = Ui.c.text, style = Type.row) }, { open = false; item.onClick() },
+                    Modifier.heightIn(min = Dim.touch),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Ask(
+    title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
+    dismiss: String = "Cancel", body: (@Composable () -> Unit)? = null, canConfirm: Boolean = true,
+) {
+    AlertDialog(
+        onDismiss,
+        confirmButton = { TextButton(onConfirm, enabled = canConfirm) { Text(confirm, color = Ui.c.accent.copy(alpha = if (canConfirm) 1f else .45f), style = Type.tab) } },
+        dismissButton = { TextButton(onDismiss) { Text(dismiss, color = Ui.c.text, style = Type.row) } },
+        title = { Text(title, color = Ui.c.text, style = Type.section) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Dim.m)) {
+                if (text.isNotEmpty()) Text(text, color = Ui.c.muted, style = Type.body)
+                body?.invoke()
+            }
+        },
+        containerColor = Ui.c.card, shape = Shapes.panel,
+    )
+}
+
+@Composable
+fun EmptyNote(title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Dim.xl, vertical = Dim.huge), Arrangement.spacedBy(Dim.s), Alignment.CenterHorizontally) {
+        Text(title, color = Ui.c.text, style = Type.section, textAlign = TextAlign.Center)
+        Text(text, color = Ui.c.muted, style = Type.body, textAlign = TextAlign.Center)
+        if (action != null) Box(Modifier.padding(top = Dim.m)) { action() }
+    }
+}
+
+/** The bar at the bottom of Song and Setlist that holds the one important button. */
+@Composable
+fun BottomBar(content: @Composable BoxScope.() -> Unit) =
+    Box(Modifier.fillMaxWidth().background(Ui.c.background).overline().padding(horizontal = Dim.gutter, vertical = Dim.dot), content = content)
+
+@Composable
+fun <T> Tabs(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val c = Ui.c
+    Row(modifier.fillMaxWidth().underline().selectableGroup()) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            val bar by animateColorAsState(if (on) c.accent else c.accent.copy(alpha = 0f), tween(Motion.QUICK), label = "tab")
+            Box(
+                Modifier.weight(1f).height(Dim.button).selectable(on, role = Role.Tab) { onSelect(value) }.drawBehind {
+                    val h = Dim.tab.toPx(); drawRect(bar, Offset(0f, size.height - h), androidx.compose.ui.geometry.Size(size.width, h))
+                },
+                Alignment.Center,
+            ) { Text(label, color = if (on) c.text else c.muted, style = Type.tab) }
+        }
+    }
+}
+
+@Composable
+fun ProgressLine(fraction: () -> Float, modifier: Modifier = Modifier, track: Color = Ui.c.line, fill: Color = Ui.c.accent, height: Dp = Dim.xs) =
+    Box(modifier.fillMaxWidth().height(height).clip(Shapes.pill).background(track).drawBehind {
+        drawRect(fill, size = size.copy(width = size.width * fraction().coerceIn(0f, 1f)))
+    })
+
+@Composable
+fun VerticalLine() = Box(Modifier.fillMaxHeight().width(Dim.hair).background(Ui.c.line))

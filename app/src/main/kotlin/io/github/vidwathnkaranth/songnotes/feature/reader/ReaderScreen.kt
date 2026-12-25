@@ -1,0 +1,645 @@
+package io.github.vidwathnkaranth.songnotes.feature.reader
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.Surface
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.vidwathnkaranth.songnotes.LocalApp
+import io.github.vidwathnkaranth.songnotes.MainActivity
+import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
+import io.github.vidwathnkaranth.songnotes.core.design.Icons
+import io.github.vidwathnkaranth.songnotes.core.design.LocalStillMotion
+import io.github.vidwathnkaranth.songnotes.core.design.Motion
+import io.github.vidwathnkaranth.songnotes.core.design.ProgressLine
+import io.github.vidwathnkaranth.songnotes.core.design.RecordDot
+import io.github.vidwathnkaranth.songnotes.core.design.Segments
+import io.github.vidwathnkaranth.songnotes.core.design.Shapes
+import io.github.vidwathnkaranth.songnotes.core.design.Stage
+import io.github.vidwathnkaranth.songnotes.core.design.SwitchMark
+import io.github.vidwathnkaranth.songnotes.core.design.Type
+import io.github.vidwathnkaranth.songnotes.core.design.clock
+import io.github.vidwathnkaranth.songnotes.core.design.underline
+import io.github.vidwathnkaranth.songnotes.core.model.CleanMode
+import io.github.vidwathnkaranth.songnotes.core.model.Page
+import io.github.vidwathnkaranth.songnotes.core.model.Song
+import io.github.vidwathnkaranth.songnotes.core.model.SongFile
+import io.github.vidwathnkaranth.songnotes.core.settings.Animation
+import io.github.vidwathnkaranth.songnotes.core.settings.Settings
+import io.github.vidwathnkaranth.songnotes.core.settings.Turning
+import io.github.vidwathnkaranth.songnotes.core.sound.NowPlaying
+import io.github.vidwathnkaranth.songnotes.core.sound.NowRecording
+import io.github.vidwathnkaranth.songnotes.core.design.THUMB_WIDTH
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private enum class Panel { Brightness, Turning, Rotation, Songs }
+
+/** The full-screen notes. [songs] is one song, or a whole setlist in concert order. */
+@Composable
+fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, startPage: String?, onClose: () -> Unit, onEdit: (Song, Page) -> Unit) {
+    val app = LocalApp.current
+    val activity = LocalActivity.current as MainActivity
+    val view = LocalView.current
+    val settings = (app.settings.state.collectAsStateWithLifecycle().value ?: Settings())
+    val config = LocalConfiguration.current
+    val tablet = config.smallestScreenWidthDp >= Dim.medium.value
+    val systemStill = LocalStillMotion.current
+    val scope = rememberCoroutineScope()
+
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val twoPages = settings.twoPages && size.width > size.height
+    val sheets = remember(songs, twoPages) { sheetsOf(songs, twoPages) }
+
+    // The place is remembered by page, so reordering, editing or turning the screen never moves it.
+    var placeId by rememberSaveable {
+        mutableStateOf(startPage ?: songs.find { it.id == startSong }?.pages?.firstOrNull()?.id ?: "")
+    }
+    val book = remember { Book(scope, sheets.indexOfPage(placeId)) }
+    book.count = sheets.size
+    book.halfSteps = settings.halfPage
+    book.animated = settings.animation != Animation.None && !systemStill
+    remember(sheets) { book.jump(sheets.indexOfPage(placeId)) }
+
+    val zoom = remember { Zoom() }
+    val sheetIndex = book.sheet.coerceIn(0, max(0, sheets.lastIndex))
+    val sheet = sheets.getOrNull(sheetIndex)
+    LaunchedEffect(sheet) { sheet?.let { placeId = it.pages.first().id }; zoom.reset() }
+
+    var locked by rememberSaveable { mutableStateOf(isSetlist && settings.lockSetlists) }
+    var controls by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
+    var timerPaused by rememberSaveable { mutableStateOf(false) }
+    val timerShare = remember { mutableFloatStateOf(0f) }
+    val guard = remember { TurnGuard() }
+    val gap = (settings.lockGapSeconds * 1000).toLong()
+
+    fun mayTurn() = !locked || guard.allows(SystemClock.uptimeMillis(), gap)
+    fun turn(dir: Int) {
+        if (!mayTurn()) return
+        panel = null
+        zoom.reset()
+        if (book.turn(dir)) guard.turned(SystemClock.uptimeMillis())
+    }
+
+    // ---- the window ----
+
+    val songId = sheet?.song?.id
+    LaunchedEffect(songId) {
+        if (songId != null) {
+            app.sound.openedSong(songId)
+            app.settings.update { it.copy(opened = it.opened + (songId to System.currentTimeMillis())) }
+        }
+    }
+    val wanted = when (sheet?.song?.data?.orientation) {
+        "auto" -> Turning.Auto
+        "portrait" -> Turning.Portrait
+        "landscape" -> Turning.Landscape
+        else -> settings.turning
+    }
+    SideEffect {
+        // Android ignores this on tablets, which is why the page itself is turned below.
+        activity.requestedOrientation = when {
+            tablet || wanted == Turning.Auto -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            wanted == Turning.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+    val windowWide = config.screenWidthDp > config.screenHeightDp
+    val turns = when {
+        !tablet || wanted == Turning.Auto || windowWide == (wanted == Turning.Landscape) -> 0
+        view.display?.rotation == Surface.ROTATION_90 -> 3  // keeps the page still while the tablet turns
+        else -> 1
+    }
+    DisposableEffect(Unit) {
+        val bars = WindowCompat.getInsetsController(activity.window, view)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    DisposableEffect(settings.keepScreenOn) {
+        view.keepScreenOn = settings.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+    DisposableEffect(settings.brightness) {
+        activity.setWindow { screenBrightness = settings.brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        onDispose { activity.setWindow { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+    }
+    LifecycleStartEffect(settings.quiet, settings.allowAlarms, settings.allowStarred) {
+        if (settings.quiet) app.quiet.on(settings.allowAlarms, settings.allowStarred)
+        onStopOrDispose { app.quiet.off() }
+    }
+    val silent by remember { app.quiet.silent }.collectAsStateWithLifecycle(false)
+
+    // Battery saver: once the page is still, ask for the slowest refresh rate. Android decides.
+    val still = book.pos == book.target
+    LaunchedEffect(settings.batterySaver, still, controls) {
+        activity.setWindow { preferredRefreshRate = 0f }
+        if (settings.batterySaver && still && !controls) {
+            delay(1200)
+            val slowest = view.display?.supportedModes?.minOfOrNull { it.refreshRate } ?: 0f
+            activity.setWindow { preferredRefreshRate = slowest }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { activity.setWindow { preferredRefreshRate = 0f } } }
+
+    // ---- pedal and back ----
+
+    val onKey by rememberUpdatedState { event: KeyEvent ->
+        val dir = when {
+            !settings.pedal -> 0
+            event.keyCode in settings.nextKeys -> 1
+            event.keyCode in settings.previousKeys -> -1
+            else -> 0
+        }
+        if (dir != 0 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) { timerPaused = true; turn(dir) }
+        dir != 0
+    }
+    DisposableEffect(Unit) {
+        val handler: (KeyEvent) -> Boolean = { onKey(it) }
+        activity.keyHandler = handler
+        onDispose { if (activity.keyHandler === handler) activity.keyHandler = null }
+    }
+    BackHandler {
+        when {
+            locked -> Unit  // Stage lock: a stray Back gesture must not close the notes
+            panel != null -> panel = null
+            zoom.on -> zoom.reset()
+            else -> onClose()
+        }
+    }
+
+    // ---- pictures ----
+
+    val pictures = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val loading = remember { mutableMapOf<String, Job>() }
+    val slotW = if (twoPages) size.width / 2 else size.width
+    fun keyOf(page: Page) = "${page.id}|${page.edit.hashCode()}|$slotW|${size.height}"
+    LaunchedEffect(sheetIndex, sheets, size, settings.batterySaver) {
+        if (size == IntSize.Zero) return@LaunchedEffect
+        val order = listOfNotNull(sheetIndex, sheetIndex + 1, (sheetIndex - 1).takeIf { !settings.batterySaver })
+        val near = order.mapNotNull { sheets.getOrNull(it) }.flatMap { s -> s.pages.map { s.song to it } }
+        val keep = near.map { keyOf(it.second) }.toSet()
+        loading.keys.filter { it !in keep }.forEach { loading.remove(it)?.cancel() }
+        near.forEach { (song, page) ->
+            val key = keyOf(page)
+            if (key !in pictures && loading[key]?.isActive != true) loading[key] = scope.launch {
+                pictures[key] = app.renderer.page(app.library.uri(song, page.file), page.pdfPage, page.edit, slotW, size.height).asImageBitmap()
+            }
+        }
+        // The page being left stays until the turn is over.
+        delay(Motion.PAGE + 100L)
+        pictures.keys.filter { it !in keep }.forEach { pictures.remove(it) }
+    }
+    // After zooming, one sharper picture of this page only.
+    var sharp by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
+    LaunchedEffect(zoom.scale, sheet, size) {
+        if (!zoom.on || sheet == null || sheet.pages.size > 1) { sharp = null; return@LaunchedEffect }
+        delay(250)
+        val page = sheet.pages[0]
+        val k = zoom.scale.coerceAtMost(4096f / max(slotW, size.height))
+        if (k > 1.2f) sharp = keyOf(page) to
+            app.renderer.page(app.library.uri(sheet.song, page.file), page.pdfPage, page.edit, (slotW * k).toInt(), (size.height * k).toInt()).asImageBitmap()
+    }
+    fun picture(s: Sheet, i: Int): ImageBitmap? {
+        val page = s.pages[i]
+        val key = keyOf(page)
+        return sharp?.takeIf { it.first == key }?.second ?: pictures[key]
+            ?: app.renderer.cachedThumb(app.library.uri(s.song, page.file), page.pdfPage, page.edit, THUMB_WIDTH)?.asImageBitmap()
+    }
+
+    // ---- timer ----
+
+    val seconds = sheet?.song?.data?.timerSeconds ?: 60
+    val timerRuns = settings.timer && !timerPaused && panel == null && still &&
+        !(isSetlist && sheet?.endsSong == true) && book.canTurn(1)
+    LaunchedEffect(timerRuns, book.target, seconds) {
+        timerShare.floatValue = 0f
+        if (!timerRuns) return@LaunchedEffect
+        val ticks = seconds * 4 / if (settings.halfPage) 2 else 1
+        for (i in 1..ticks) { delay(250); timerShare.floatValue = i / ticks.toFloat() }
+        turn(1)
+    }
+
+    // ---- first time ----
+
+    if (settings.quiet && !settings.quietExplained && !app.quiet.allowed) QuietIntro(app)
+
+    // ---- the screen ----
+
+    val rules by rememberUpdatedState(
+        TouchRules(
+            locked, settings.swipe, settings.edgeTaps, mayTurn = ::mayTurn,
+            turned = { guard.turned(SystemClock.uptimeMillis()); panel = null }, turn = ::turn,
+            touched = { if (settings.timer) timerPaused = true },
+            centreTap = { if (panel != null) panel = null else controls = !controls },
+            doubleTap = { at ->
+                if (zoom.on) zoom.reset() else zoom.change(2.5f, Offset.Zero, at, Size(size.width.toFloat(), size.height.toFloat()))
+            },
+        ),
+    )
+    val number = (sheet?.first ?: 0) + 1
+    val total = sheet?.song?.pages?.size ?: 0
+    Box(Modifier.fillMaxSize().background(Stage.background).quarterTurns(turns)) {
+        Box(
+            Modifier.fillMaxSize().onSizeChanged { size = it }.systemGestureExclusion()
+                .pointerInput(book) { readerTouch(book, zoom) { rules } }
+                .drawBehind { drawBook(book, sheets, settings.animation, settings.darkPages, zoom, ::picture) }
+                .semantics {
+                    contentDescription = "${sheet?.song?.title.orEmpty()}, page $number of $total"
+                    liveRegion = LiveRegionMode.Polite
+                    onClick("Show or hide controls") { if (!locked) controls = !controls; true }
+                    customActions = listOf(
+                        CustomAccessibilityAction("Next page") { turn(1); true },
+                        CustomAccessibilityAction("Previous page") { turn(-1); true },
+                    )
+                },
+        )
+        if (sheet == null) Text("This song has no pages yet.", Modifier.align(Alignment.Center), color = Stage.muted, style = Type.body)
+
+        val recording by app.sound.recording.collectAsStateWithLifecycle()
+        val playing by app.sound.playing.collectAsStateWithLifecycle()
+        val next = if (isSetlist && sheet?.endsSong == true) sheets.getOrNull(sheetIndex + 1)?.song?.title else null
+
+        if (settings.timer) ProgressLine({ timerShare.floatValue }, Modifier.align(Alignment.BottomCenter), Stage.background, Stage.accent, Dim.timerLine)
+
+        if (locked) {
+            LockedFooter(number, total, next) { locked = false; controls = true }
+        } else if (next != null && !controls) {
+            Text("Next: $next", Modifier.align(Alignment.BottomEnd).padding(Dim.m).background(Stage.veil, Shapes.pill).padding(horizontal = Dim.m, vertical = Dim.s), color = Stage.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (settings.timer && timerPaused) {
+            Text(
+                "Timer paused. Tap to go on",
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) Dim.readerTools + Dim.s else Dim.huge).clip(Shapes.pill)
+                    .background(Stage.panel).clickable(role = Role.Button) { timerPaused = false }.padding(horizontal = Dim.l, vertical = Dim.m),
+                color = Stage.text, style = Type.small,
+            )
+        }
+        if (recording != null && !controls) Box(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(Dim.l)) { RecordDot(Stage.record) }
+
+        val quick = tween<Float>(if (systemStill) 0 else Motion.QUICK)
+        AnimatedVisibility(controls && !locked, Modifier.align(Alignment.TopCenter), fadeIn(quick), fadeOut(quick)) {
+            TopBar(
+                title = sheet?.song?.title.orEmpty(), detail = "Page $number of $total" + if (silent) ", silent" else "", silent = silent,
+                song = sheet?.song, playing = playing, recording = recording, brightnessOpen = panel == Panel.Brightness,
+                onClose = onClose, onBrightness = { panel = if (panel == Panel.Brightness) null else Panel.Brightness },
+                onSongs = if (isSetlist) ({ panel = if (panel == Panel.Songs) null else Panel.Songs }) else null,
+            )
+        }
+        AnimatedVisibility(controls && !locked, Modifier.align(Alignment.BottomCenter), fadeIn(quick), fadeOut(quick)) {
+            Row(Modifier.fillMaxWidth().background(Stage.background).padding(horizontal = Dim.s, vertical = Dim.s), Arrangement.SpaceEvenly) {
+                Tool("Stage lock", Icons.Lock) { locked = true; controls = false; panel = null; zoom.reset() }
+                Tool("Turning", Icons.Turning) { panel = if (panel == Panel.Turning) null else Panel.Turning }
+                Tool("Rotation", Icons.Rotation) { panel = if (panel == Panel.Rotation) null else Panel.Rotation }
+                Tool("Edit page", Icons.Edit) { sheet?.let { onEdit(it.song, it.pages.first()) } }
+            }
+        }
+        val size2 = tween<androidx.compose.ui.unit.IntSize>(if (systemStill) 0 else Motion.QUICK)
+        val fromTop = panel == Panel.Brightness || panel == Panel.Songs
+        listOf(true, false).forEach { top ->
+            AnimatedVisibility(
+                controls && !locked && panel != null && fromTop == top,
+                Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+                    .windowInsetsPadding(if (top) WindowInsets.displayCutout else WindowInsets(0, 0, 0, 0))
+                    .padding(top = if (top) Dim.readerBar + Dim.s else Dim.xs, bottom = if (top) Dim.xs else Dim.readerTools + Dim.s),
+                fadeIn(quick) + expandVertically(size2, if (top) Alignment.Top else Alignment.Bottom),
+                fadeOut(quick) + shrinkVertically(size2, if (top) Alignment.Top else Alignment.Bottom),
+            ) {
+                // Keeps showing the last panel while it closes.
+                val shown = remember { mutableStateOf(panel) }
+                if (panel != null) shown.value = panel
+                Column(
+                    Modifier.padding(horizontal = Dim.m).widthIn(max = Dim.panelMax).clip(Shapes.panel).background(Stage.panel)
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.padding(Dim.l),
+                    Arrangement.spacedBy(Dim.l),
+                ) {
+                    when (shown.value) {
+                        Panel.Brightness -> BrightnessPanel(
+                            settings,
+                            onClean = sheet?.takeIf { s -> s.pages[0].pdfPage == null && (s.pages[0].edit?.mode ?: CleanMode.original) == CleanMode.original }
+                                ?.let { s -> { onEdit(s.song, s.pages[0]) } },
+                        )
+                        Panel.Turning -> TurningPanel(settings, sheet?.song, tablet)
+                        Panel.Rotation -> RotationPanel(sheet?.song)
+                        Panel.Songs -> SongsPanel(songs, sheet?.songIndex) { i -> sheets.indexOfFirst { it.songIndex == i }.takeIf { it >= 0 }?.let(book::jump); panel = null }
+                        null -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun List<Sheet>.indexOfPage(id: String) = indexOfFirst { s -> s.pages.any { it.id == id } }.coerceAtLeast(0)
+
+private fun Activity.setWindow(change: WindowManager.LayoutParams.() -> Unit) {
+    window.attributes = window.attributes.apply(change)
+}
+
+@Composable
+private fun TopBar(
+    title: String, detail: String, silent: Boolean, song: Song?, playing: NowPlaying?, recording: NowRecording?,
+    brightnessOpen: Boolean, onClose: () -> Unit, onBrightness: () -> Unit, onSongs: (() -> Unit)?,
+) {
+    val app = LocalApp.current
+    Row(
+        Modifier.fillMaxWidth().background(Stage.background).windowInsetsPadding(WindowInsets.displayCutout).heightIn(min = Dim.readerBar).padding(horizontal = Dim.s),
+        Arrangement.spacedBy(Dim.xs), Alignment.CenterVertically,
+    ) {
+        IconBtn(Icons.Back, "Close notes", onClose, tint = Stage.text)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Stage.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
+                if (silent) Icon(Icons.Moon, null, Modifier.size(Dim.l), Stage.muted)
+                Text(detail, color = Stage.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (recording != null) {
+            var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+            LaunchedEffect(recording) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
+            Pill("Stop recording", { app.sound.stopRecording() }) { RecordDot(Stage.record); Text(clock(now - recording.startedAt), color = Stage.text, style = Type.small) }
+        } else {
+            val track = playing?.takeIf { it.songId == song?.id }?.track ?: song?.audio?.firstOrNull()
+            if (song != null && track != null) {
+                val on = playing?.playing == true && playing.track.id == track.id
+                Pill((if (on) "Pause " else "Play ") + track.label, { app.sound.toggle(song, track) }) {
+                    Icon(if (on) Icons.Pause else Icons.Play, null, Modifier.size(Dim.iconSmall), Stage.text)
+                    Text(track.label.substringBefore(' ').take(10), color = Stage.text, style = Type.small, maxLines = 1)
+                }
+            }
+        }
+        if (onSongs != null) IconBtn(Icons.Setlists, "Songs in this setlist", onSongs, tint = Stage.text)
+        IconBtn(Icons.Sun, "Brightness", onBrightness, tint = if (brightnessOpen) Stage.onAccent else Stage.text, fill = if (brightnessOpen) Stage.accent else Stage.background)
+    }
+}
+
+@Composable
+private fun Pill(label: String, onClick: () -> Unit, content: @Composable () -> Unit) = Row(
+    Modifier.heightIn(min = Dim.touch).clip(Shapes.pill).background(Stage.panel).clickable(role = Role.Button, onClick = onClick)
+        .clearAndSetSemantics { contentDescription = label; onClick { onClick(); true } }.padding(horizontal = Dim.m),
+    Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
+) { content() }
+
+@Composable
+private fun Tool(label: String, icon: ImageVector, onClick: () -> Unit) = Column(
+    Modifier.heightIn(min = Dim.brightness).clip(Shapes.field).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dim.s, vertical = Dim.m),
+    Arrangement.spacedBy(Dim.xs), Alignment.CenterHorizontally,
+) {
+    Icon(icon, null, Modifier.size(Dim.icon), Stage.text)
+    Text(label, color = Stage.text, style = Type.small, textAlign = TextAlign.Center)
+}
+
+/** Hold for one second to unlock. Everything else on the screen only turns pages. */
+@Composable
+private fun BoxScope.LockedFooter(number: Int, total: Int, next: String?, onUnlock: () -> Unit) {
+    val held = remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = Dim.m, vertical = Dim.m),
+        Arrangement.SpaceBetween, Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.heightIn(min = Dim.touch).clip(Shapes.pill).background(Stage.veil)
+                .drawBehind { drawRect(Stage.accent.copy(alpha = .35f), size = size.copy(width = size.width * held.floatValue)) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown().consume()
+                        val job = scope.launch {
+                            for (i in 1..50) { delay(20); held.floatValue = i / 50f }
+                            onUnlock()
+                        }
+                        do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+                        job.cancel(); held.floatValue = 0f
+                    }
+                }
+                .clearAndSetSemantics { contentDescription = "Stage lock is on. Unlock"; onClick { onUnlock(); true } }
+                .padding(horizontal = Dim.m),
+            Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Lock, null, Modifier.size(Dim.iconSmall), Stage.accent)
+            Text("Hold to unlock", color = Stage.accent, style = Type.body)
+        }
+        Text(
+            if (next != null) "Next: $next" else "$number of $total",
+            Modifier.padding(start = Dim.m).background(Stage.veil, Shapes.pill).padding(horizontal = Dim.m, vertical = Dim.s),
+            color = Stage.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// ---- panels ----
+
+@Composable
+private fun StageSegments(options: List<Pair<Any?, String>>, selected: Any?, onSelect: (Any?) -> Unit) =
+    Segments(options, selected, onSelect, track = Stage.panelInset, accent = Stage.accent, onAccent = Stage.onAccent, text = Stage.text)
+
+/** Below this a page can no longer be read, so the bar never goes lower. */
+private const val DIMMEST = .06f
+
+@Composable
+private fun BrightnessPanel(settings: Settings, onClean: (() -> Unit)?) {
+    val app = LocalApp.current
+    val context = LocalActivity.current
+    val phone = remember {
+        runCatching { android.provider.Settings.System.getInt(context!!.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(.5f)
+    }
+    val shown = (settings.brightness ?: phone).coerceIn(DIMMEST, 1f)
+    var live by remember(settings.brightness) { mutableFloatStateOf(shown) }
+    val activity = LocalActivity.current
+    fun set(share: Float, save: Boolean) {
+        live = (DIMMEST + share * (1 - DIMMEST)).coerceIn(DIMMEST, 1f)
+        activity?.setWindow { screenBrightness = live }
+        if (save) app.settings.update { it.copy(brightness = live) }
+    }
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = Dim.brightness).clip(Shapes.field).background(Stage.track)
+            .drawBehind { drawRect(Stage.accent, size = size.copy(width = size.width * (.16f + .84f * (live - DIMMEST) / (1 - DIMMEST)))) }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    set(down.position.x / size.width, false)
+                    var x = down.position.x
+                    do {
+                        val e = awaitPointerEvent()
+                        e.changes.forEach { it.consume() }
+                        x = e.changes[0].position.x
+                        set(x / size.width, false)
+                    } while (e.changes.any { it.pressed })
+                    set(x / size.width, true)
+                }
+            }
+            .semantics {
+                contentDescription = "Brightness"
+                progressBarRangeInfo = ProgressBarRangeInfo(live, DIMMEST..1f)
+                setProgress { set((it - DIMMEST) / (1 - DIMMEST), true); true }
+            },
+        Alignment.CenterStart,
+    ) { Icon(Icons.Sun, null, Modifier.padding(start = Dim.gutter).size(Dim.icon), Stage.onAccent) }
+    StageSegments(listOf(false to "Light pages", true to "Dark pages"), settings.darkPages) { v -> app.settings.update { it.copy(darkPages = v as Boolean) } }
+    if (settings.darkPages && onClean != null) Text(
+        "Shadows on this photo show as grey. Clean the page first",
+        Modifier.fillMaxWidth().clip(Shapes.field).clickable(role = Role.Button, onClick = onClean).padding(Dim.m),
+        color = Stage.accent, style = Type.small, textAlign = TextAlign.Center,
+    )
+    Text(
+        "Use phone brightness",
+        Modifier.fillMaxWidth().clip(Shapes.field).clickable(role = Role.Button) { app.settings.update { it.copy(brightness = null) } }.padding(Dim.m),
+        color = Stage.text, style = Type.body, textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun PanelSwitch(title: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = Dim.touch).clip(Shapes.field)
+        .clickable(role = Role.Switch) { onChange(!on) }.semantics { contentDescription = title + if (on) ", on" else ", off" },
+    Arrangement.SpaceBetween, Alignment.CenterVertically,
+) {
+    Text(title, Modifier.weight(1f), color = Stage.text, style = Type.body)
+    SwitchMark(on, Stage.accent, Stage.onAccent, Stage.muted)
+}
+
+@Composable
+private fun TurningPanel(settings: Settings, song: Song?, tablet: Boolean) {
+    val app = LocalApp.current
+    fun set(change: (Settings) -> Settings) = app.settings.update(change)
+    StageSegments(listOf(Animation.Curl to "Curl", Animation.Slide to "Slide", Animation.None to "None"), settings.animation) { v -> set { it.copy(animation = v as Animation) } }
+    PanelSwitch("Half-page turn", settings.halfPage) { v -> set { it.copy(halfPage = v) } }
+    if (tablet) PanelSwitch("Two pages when wide", settings.twoPages) { v -> set { it.copy(twoPages = v) } }
+    PanelSwitch("Turn by timer", settings.timer) { v -> set { it.copy(timer = v) } }
+    if (settings.timer && song != null) {
+        var seconds by remember(song.id) { mutableIntStateOf(song.data.timerSeconds) }
+        fun change(by: Int) {
+            seconds = (seconds + by).coerceIn(5, 600)
+            app.library.updateSong(song.id) { it.copy(timerSeconds = seconds) }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text("Seconds per page, this song", Modifier.weight(1f), color = Stage.muted, style = Type.small)
+            Step("−", "5 seconds less") { change(-5) }
+            Text("$seconds", Modifier.widthIn(min = Dim.huge), color = Stage.text, style = Type.tab, textAlign = TextAlign.Center)
+            Step("+", "5 seconds more") { change(5) }
+        }
+    }
+}
+
+@Composable
+private fun Step(sign: String, label: String, onClick: () -> Unit) = Box(
+    Modifier.size(Dim.touch).clip(Shapes.pill).background(Stage.panelInset).clickable(role = Role.Button, onClick = onClick)
+        .clearAndSetSemantics { contentDescription = label; onClick { onClick(); true } },
+    Alignment.Center,
+) { Text(sign, color = Stage.text, style = Type.button) }
+
+@Composable
+private fun RotationPanel(song: Song?) {
+    val app = LocalApp.current
+    if (song == null) return
+    Text("Rotation for “${song.title}”", color = Stage.muted, style = Type.small)
+    StageSegments(
+        listOf(SongFile.INHERIT to "As in Settings", "auto" to "Auto", "portrait" to "Portrait", "landscape" to "Landscape"), song.data.orientation,
+    ) { v -> app.library.updateSong(song.id) { it.copy(orientation = v as String) } }
+}
+
+@Composable
+private fun SongsPanel(songs: List<Song>, current: Int?, onPick: (Int) -> Unit) {
+    LazyColumn(Modifier.heightIn(max = Dim.welcomeArt)) {
+        itemsIndexed(songs, key = { i, _ -> i }, contentType = { _, _ -> 0 }) { i, song ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = Dim.touch).clickable(enabled = song.pages.isNotEmpty(), role = Role.Button) { onPick(i) }.underline(Stage.track),
+                Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
+            ) {
+                Text("${i + 1}", Modifier.widthIn(min = Dim.xl), color = Stage.accent, style = Type.number, textAlign = TextAlign.End)
+                Text(song.title, Modifier.weight(1f), color = if (i == current) Stage.accent else Stage.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (song.pages.isEmpty()) Text("no pages", color = Stage.muted, style = Type.small)
+            }
+        }
+    }
+}

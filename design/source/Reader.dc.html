@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;500;600&family=Kalam:wght@400;700&family=Tiro+Kannada&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; background: #000000; color: {{ink}}; font-family: 'Anek Kannada', system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<div onPointerDown="{{down}}" onPointerUp="{{up}}" style="position: absolute; left: 0; top: 92px; width: 390px; height: 632px; overflow: hidden; perspective: 1400px; touch-action: none">
+<div style="position: absolute; inset: 0; box-sizing: border-box; padding: 34px 26px; background: {{under.paper}}; font-family: Kalam, cursive; color: {{under.pen}}; font-size: 23px; line-height: 46px; white-space: pre; "><div style="font-weight: 700; font-size: 28px">{{under.head}}</div>{{under.a}}
+<span style="color: {{under.red}}">{{under.b}}</span>
+{{under.c}}</div>
+<sc-if value="{{flipping}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; transform-origin: 0 50%; transform: {{tf}}; transition: {{tr}}; box-shadow: 10px 0 30px rgba(0,0,0,.35)"><div style="position: absolute; inset: 0; box-sizing: border-box; padding: 34px 26px; background: {{top.paper}}; font-family: Kalam, cursive; color: {{top.pen}}; font-size: 23px; line-height: 46px; white-space: pre; "><div style="font-weight: 700; font-size: 28px">{{top.head}}</div>{{top.a}}
+<span style="color: {{top.red}}">{{top.b}}</span>
+{{top.c}}</div></div></sc-if>
+<sc-if value="{{curl}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="390" height="632" viewBox="0 0 390 632" style="position: absolute; inset: 0"><defs><linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="198" y1="492" x2="306" y2="566"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset=".55" stop-color="#EFEADC"></stop><stop offset=".85" stop-color="#C9C1AD"></stop><stop offset="1" stop-color="#E6DFCD"></stop></linearGradient><linearGradient id="under" gradientUnits="userSpaceOnUse" x1="318" y1="530" x2="390" y2="580"><stop offset="0" stop-color="#8F8772"></stop><stop offset=".6" stop-color="#E4DAC0"></stop><stop offset="1" stop-color="#F4ECD6"></stop></linearGradient></defs>
+<path d="M236 632 Q330 560 390 412 L390 632 Z" fill="url(#under)"></path>
+<path d="M190 480 Q228 556 236 632 Q330 560 390 412 Q296 470 190 480 Z" fill="url(#fold)"></path></svg></sc-if>
+<button type="button" aria-label="Previous page" onClick="{{prev}}" style="position: absolute; left: 0; top: 0; width: 84px; height: 632px; border: 0; background: transparent; outline-offset: -4px"></button>
+<button type="button" aria-label="Next page" onClick="{{next}}" style="position: absolute; right: 0; top: 0; width: 84px; height: 632px; border: 0; background: transparent; outline-offset: -4px"></button>
+</div>
+<sc-if value="{{ctl}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; right: 0; top: 0; height: 92px; padding: 24px 10px 0; box-sizing: border-box; display: flex; align-items: center; gap: 4px; color: #F3EFE6"><a href="{{toSong}}" aria-label="Close notes" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #F3EFE6"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a><div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-family: 'Tiro Kannada', Georgia, serif; font-size: 19px; line-height: 25px">Vatapi Ganapatim</span><span style="color: #B5B0A6; font-size: 15px; white-space: nowrap">Page {{num}} of 3, silent</span></div><button type="button" onClick="{{audio}}" aria-label="{{audioLabel}}" style="height: 44px; border: 0; border-radius: 22px; padding: 0 16px 0 12px; background: #26252A; color: #F3EFE6; font: inherit; font-size: 15px; display: flex; align-items: center; gap: 6px"><sc-if value="{{sound}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></sc-if><sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg></sc-if><span style="padding-top: 3px">Class</span></button><button type="button" aria-expanded="{{panel}}" aria-label="Brightness" onClick="{{togglePanel}}" style="width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; padding: 0; background: {{sunBg}}; color: {{sunFg}}; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"></path></svg></button></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 120px; padding: 0 10px 14px; box-sizing: border-box; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center">
+<sc-for list="{{tools}}" as="k" hint-placeholder-count="4"><button type="button" onClick="{{k.go}}" style="height: 72px; border: 0; background: transparent; color: #F3EFE6; font: inherit; font-size: 15px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{k.d}}"></path></svg>{{k.t}}</button></sc-for>
+</div>
+</sc-if>
+<div aria-hidden="true" style="position: absolute; left: 0; top: 92px; width: 390px; height: 632px; background: #000000; opacity: {{dim}}; pointer-events: none"></div>
+<sc-if value="{{panel}}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Brightness and page colour" style="position: absolute; left: 12px; right: 12px; top: 96px; box-sizing: border-box; padding: 18px; border-radius: 20px; background: #26252A; color: #F3EFE6; box-shadow: 0 16px 36px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 16px">
+<div style="position: relative; height: 72px; border-radius: 16px; overflow: hidden; background: #3A393F"><div style="position: absolute; left: 0; top: 0; bottom: 0; width: {{bw}}; background: #D4AF6A"></div><div style="position: absolute; left: 18px; top: 0; bottom: 0; display: flex; align-items: center; color: #1A1408"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"></path></svg></div><input type="range" min="12" max="100" value="{{bv}}" onInput="{{setB}}" aria-label="Brightness" style="position: absolute; inset: 0; width: 100%; height: 72px; margin: 0; opacity: 0.01; cursor: pointer"></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: #17161A"><sc-for list="{{pageOpts}}" as="o" hint-placeholder-count="2"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.go}}" style="height: 48px; padding: 4px 0 0; border: 0; border-radius: 9px; background: {{o.bg}}; color: {{o.c}}; font: inherit; font-size: 16px; font-weight: 600">{{o.t}}</button></sc-for></div>
+<button type="button" onClick="{{autoB}}" style="height: 44px; border: 0; background: transparent; color: #F3EFE6; font: inherit; font-size: 16px; font-weight: 500">Use phone brightness</button>
+</div></sc-if>
+<sc-if value="{{locked}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 120px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; box-sizing: border-box; color: #B5B0A6"><button type="button" onClick="{{unlock}}" style="height: 48px; border: 0; background: transparent; padding: 0; color: #D4AF6A; font: inherit; font-size: 16px; display: flex; align-items: center; gap: 10px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Hold to unlock</button><span>{{num}} of 3</span></div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"controls":{"editor":"boolean","default":false},"panel":{"editor":"boolean","default":false},"night":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = {};
+  turn(dir) {
+    const p = this.state.p ?? 0, q = p + (dir === 'next' ? 1 : -1);
+    if (this.busy || q < 0 || q > 2) return;
+    this.busy = true;
+    this.t1 = setTimeout(() => { this.busy = false; }, 600);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.setState({ p:q, touched:true }); return; }
+    this.setState({ flip:dir, go:false, touched:true });
+    this.t2 = setTimeout(() => this.setState({ go:true }), 30);
+    this.t3 = setTimeout(() => this.setState({ flip:null, go:false, p:q }), 340);
+  }
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearTimeout(this.t3); }
+  renderVals() {
+    const light = (this.props.theme ?? 'dark') === 'light';
+    const t = light
+      ? { bg:'#FAF6EC', card:'#FFFFFF', ink:'#1C1A17', mut:'#6A645A', acc:'#7A1F2B', on:'#FFF8EE', line:'#E2DACA', sheet2:'#E9E1CF', sheet3:'#D8CEB8', edge:'#DDD4C1' }
+      : { bg:'#0F0F11', card:'#1C1C20', ink:'#F3EFE6', mut:'#A8A39A', acc:'#D4AF6A', on:'#1A1408', line:'#2C2B30', sheet2:'#A39D90', sheet3:'#66625A', edge:'transparent' };
+    const x = light ? 'Light' : '';
+    const to = { toLibrary: light ? 'LibraryLight.dc.html' : 'Main.dc.html', toSong:'Song'+x+'.dc.html', toSetlists:'Setlist'+x+'.dc.html', toSettings:'Settings'+x+'.dc.html', toAdd:'Editor'+x+'.dc.html' };
+    const P = [
+      { head:'Pallavi', paper:'#FBFAF5', a:"S  R  G  P  |  N  S'  |\nS'  N  P  G  |  R  S  |\nG  P  N  S' |  R'  S' |\nN  P  G  R  |  S  ,  ||", b:"P  N  S'  R' |  N  P  |  x2", c:"G  R  S  N  |  S  R  |\nG  P  G  R  |  S  ,  ||\nS  R  G  P  |  N  S'  |\nN  P  G  R  |  S  ,  ||" },
+      { head:'Anupallavi', paper:'#F4ECD6', a:"P  N  S'  R' |  N  S' |\nG' R'  S'  N  |  P  ,  |\nR'  S'  N  P  |  G  R  |\nS  ,  ,  ,  |  ,  ,  ||", b:"N  S'  R'  G' |  R'  S' |  slow", c:"S'  N  P  G  |  R  G  |\nP  N  S'  ,  |  ,  ,  ||" },
+      { head:'Charanam', paper:'#FBFAF5', a:"G  G  R  S  |  R  G  |\nP  ,  G  R  |  S  N  |\nP  N  S  R  |  G  P  |\nN  P  G  R  |  S  ,  ||", b:"G  P  N  S' |  N  P  |  x3", c:"G  R  S  R  |  G  P  |\nN  S'  N  P  |  G  R  |\nS  ,  ,  ,  |  ,  ,  ||" }
+    ];
+    const s = this.state; const p = s.p ?? 0;
+    const night = s.night ?? (this.props.night ?? false);
+    P.forEach((v)=>{ v.pen = night ? '#EDE8DC' : '#1D2A52'; v.red = night ? '#FF9A8C' : '#7A1F2B'; if (night) v.paper = '#050505'; });
+    const bv = s.b ?? 80;
+    const pageOpts = [['Light pages',false],['Dark pages',true]].map((a)=>({ t:a[0], on:night===a[1], bg:night===a[1]?'#D4AF6A':'transparent', c:night===a[1]?'#1A1408':'#F3EFE6', go:()=>this.setState({ night:a[1] }) }));
+    const ctl = s.ctl ?? (this.props.controls ?? false);
+    const panel = ctl && (s.panel ?? (this.props.panel ?? false));
+    const under = s.flip === 'next' ? P[p+1] : P[p];
+    const top = s.flip === 'prev' ? P[p-1] : P[p];
+    const open = 'rotateY(0deg)', gone = 'rotateY(-102deg)';
+    const tf = s.flip === 'next' ? (s.go ? gone : open) : (s.go ? open : gone);
+    const tools = [
+      { t:'Stage lock', d:'M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3', go:()=>this.setState({ctl:false}) },
+      { t:'Turning', d:'M5 4h9l5 5v11H5zM14 4v5h5', go:()=>{} },
+      { t:'Rotation', d:'M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4', go:()=>{} },
+      { t:'Edit page', d:'M5 19l1-4L16 5l3 3L9 18z', go:()=>{} }
+    ];
+    return { ...t, ...to, under, top, flipping:!!s.flip, tf, tr: s.go ? 'transform 300ms cubic-bezier(.45,.05,.4,1)' : 'none', curl: !ctl && !night && !s.touched && !s.flip, ctl, panel, pageOpts, bv, bw:bv+'%', dim:((80 - Math.min(bv,80)) / 100).toFixed(2), sunBg:panel?'#D4AF6A':'transparent', sunFg:panel?'#1A1408':'#F3EFE6', togglePanel:()=>this.setState({ panel:!panel }), setB:(e)=>this.setState({ b:Number(e.target.value) }), autoB:()=>this.setState({ b:80 }), locked:!ctl, sound:s.sound !== false, quiet:s.sound === false, audioLabel:(s.sound === false ? 'Play' : 'Pause')+' recording, Class with teacher', audio:()=>this.setState({ sound: s.sound === false }), num:p+1, tools, unlock:()=>this.setState({ctl:true}), next:()=>this.turn('next'), prev:()=>this.turn('prev'), down:(e)=>{ this.x0 = e.clientX; }, up:(e)=>{ const dx = e.clientX - (this.x0 ?? e.clientX); if (dx < -36) this.turn('next'); else if (dx > 36) this.turn('prev'); } };
+  }
+}
+</script>
+</body>
+</html>

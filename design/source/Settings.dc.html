@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;500;600&family=Kalam:wght@400;700&family=Tiro+Kannada&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1464px; box-sizing: border-box; overflow: hidden; background: {{bg}}; color: {{ink}}; font-family: 'Anek Kannada', system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<div style="padding: 20px 20px 40px; display: flex; flex-direction: column">
+<div style="margin-left: -10px"><a href="{{toLibrary}}" aria-label="Back to library" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: {{ink}}; "><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a></div>
+<h1 style="margin: 6px 0 8px; font-family: 'Tiro Kannada', Georgia, serif; font-weight: 400; font-size: 32px; line-height: 40px">Settings</h1>
+<sc-for list="{{seg}}" as="g" hint-placeholder-count="2"><div style="padding: 14px 0 6px; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 17px; font-weight: 500">{{g.t}}</span><div style="display: grid; grid-template-columns: {{g.cols}}; gap: 4px; padding: 4px; border-radius: 12px; background: {{card}}"><sc-for list="{{g.o}}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.go}}" style="height: 46px; padding: 4px 0 0; border: 0; border-radius: 9px; background: {{o.bg}}; color: {{o.c}}; font: inherit; font-size: 15px; font-weight: 600">{{o.t}}</button></sc-for></div></div></sc-for>
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3"><section style="margin-top: 26px"><h2 style="margin: 0; font-family: 'Tiro Kannada', Georgia, serif; font-weight: 400; font-size: 21px; line-height: 30px; color: {{acc}}">{{g.t}}</h2>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4"><div style="min-height: 62px; border-bottom: 1px solid {{line}}; display: flex; align-items: center; justify-content: space-between; gap: 16px"><div style="display: flex; flex-direction: column"><span style="font-size: 17px">{{r.t}}</span><span style="color: {{mut}}; font-size: 15px">{{r.d}}</span></div><button type="button" role="switch" aria-checked="{{r.on}}" aria-label="{{r.t}}" onClick="{{r.go}}" style="flex: none; width: 54px; height: 44px; border: 0; background: transparent; padding: 6px 0"><span style="display: block; position: relative; width: 54px; height: 32px; border-radius: 16px; box-sizing: border-box; background: {{r.bg}}; border: 2px solid {{r.bd}}"><span style="position: absolute; top: 4px; left: {{r.x}}; width: 20px; height: 20px; border-radius: 50%; background: {{r.k}}; transition: {{r.tr}}"></span></span></button></div></sc-for></section></sc-for>
+<section style="margin-top: 26px"><h2 style="margin: 0; font-family: 'Tiro Kannada', Georgia, serif; font-weight: 400; font-size: 21px; line-height: 30px; color: {{acc}}">Library folder</h2><div style="min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="font-size: 17px">Documents/Swaranjali</span><button type="button" style="border: 1.5px solid {{mut}}; border-radius: 14px; background: transparent; color: {{ink}}; font: inherit; font-size: 18px; font-weight: 500; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0; height: 44px; padding: 4px 16px 0; font-size: 16px">Change</button></div></section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":1464}}'>
+class Component extends DCLogic {
+  state = {};
+  renderVals() {
+    const light = (this.props.theme ?? 'dark') === 'light';
+    const t = light
+      ? { bg:'#FAF6EC', card:'#FFFFFF', ink:'#1C1A17', mut:'#6A645A', acc:'#7A1F2B', on:'#FFF8EE', line:'#E2DACA', sheet2:'#E9E1CF', sheet3:'#D8CEB8', edge:'#DDD4C1' }
+      : { bg:'#0F0F11', card:'#1C1C20', ink:'#F3EFE6', mut:'#A8A39A', acc:'#D4AF6A', on:'#1A1408', line:'#2C2B30', sheet2:'#A39D90', sheet3:'#66625A', edge:'transparent' };
+    const x = light ? 'Light' : '';
+    const to = { toLibrary: light ? 'LibraryLight.dc.html' : 'Main.dc.html', toSong:'Song'+x+'.dc.html', toSetlists:'Setlist'+x+'.dc.html', toSettings:'Settings'+x+'.dc.html', toAdd:'Editor'+x+'.dc.html' };
+    const s = this.state;
+    const mkSeg = (id, title, opts, def) => { const v = s[id] ?? def; return { t:title, cols:'repeat('+opts.length+', minmax(0, 1fr))', o: opts.map((n)=>({ t:n, on:v===n, bg:v===n?t.acc:'transparent', c:v===n?t.on:t.ink, go:()=>this.setState({[id]:n}) })) }; };
+    const seg = [ mkSeg('look','Look',['Dark stage','Manuscript','Follow phone'], light?'Manuscript':'Dark stage'), mkSeg('pp','Note pages',['Light pages','Dark pages'],'Light pages'), mkSeg('rot','Rotation',['Auto','Portrait','Landscape'],'Auto'), mkSeg('anim','Page turn',['Curl','Slide','None'],'Curl') ];
+    const row = (id, title, d, def) => { const on = s[id] ?? def; return { t:title, d, on, bg:on?t.acc:'transparent', bd:on?t.acc:t.mut, k:on?t.on:t.mut, x:on?'26px':'4px', tr:'left 150ms', go:()=>this.setState({[id]:!on}) }; };
+    const groups = [
+      { t:'Battery', rows:[ row('bs','Battery saver','Saves power, animations stay on',false) ] },
+      { t:'On stage', rows:[ row('dnd','Do Not Disturb','While a song or setlist is open',true), row('al','Let alarms ring','Off means every alarm is silent',false), row('lk','Stage lock','Starts when a setlist opens',true), row('aw','Keep screen on','While notes are open',true) ] },
+      { t:'Turning pages', rows:[ row('sw','Swipe','Right to left for the next page',true), row('ed','Tap the edges','Left goes back, right goes on',true), row('hf','Half-page turn','See the next page early',false), row('tm','Turn by timer','Set the seconds in each song',false), row('pd','Bluetooth pedal','No pedal connected',false) ] }
+    ];
+    return { ...t, ...to, seg, groups };
+  }
+}
+</script>
+</body>
+</html>

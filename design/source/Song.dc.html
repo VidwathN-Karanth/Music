@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Song</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;500;600&family=Kalam:wght@400;700&family=Tiro+Kannada&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; background: {{bg}}; color: {{ink}}; font-family: 'Anek Kannada', system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<div style="padding: 20px 20px 0; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; margin: 0 -10px"><a href="{{toLibrary}}" aria-label="Back to library" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: {{ink}}; "><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a><button type="button" aria-label="More options" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: {{ink}}; "><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01"></path></svg></button></div>
+<h1 style="margin: 6px 0 0; font-family: 'Tiro Kannada', Georgia, serif; font-weight: 400; font-size: 32px; line-height: 40px">Vatapi Ganapatim</h1>
+<div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap"><sc-for list="{{tags}}" as="g" hint-placeholder-count="3"><span style="padding: 5px 12px; border-radius: 6px; background: {{card}}; color: {{ink}}; font-size: 15px">{{g}}</span></sc-for></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; border-bottom: 1px solid {{line}}">
+<button type="button" aria-pressed="{{isN}}" onClick="{{goN}}" style="height: 48px; border: 0; background: transparent; font: inherit; font-size: 17px; font-weight: 600; color: {{cN}}; border-bottom: 3px solid {{bN}}">Notes</button>
+<button type="button" aria-pressed="{{isR}}" onClick="{{goR}}" style="height: 48px; border: 0; background: transparent; font: inherit; font-size: 17px; font-weight: 600; color: {{cR}}; border-bottom: 3px solid {{bR}}">Recordings</button>
+</div>
+<sc-if value="{{isN}}" hint-placeholder-val="{{ true }}">
+<p style="margin: 14px 0; color: {{mut}}; font-size: 15px">Hold and drag a page to change its place.</p>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px">
+<sc-for list="{{pg}}" as="s" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 2px"><a href="{{toReader}}" aria-label="Open page {{s.n}}" style="display: block; text-decoration: none; height: 158px; padding: 14px 14px; font-size: 14px; line-height: 27px; background: {{s.paper}}; box-shadow: 0 0 0 1px {{edge}}; border-radius: 3px; overflow: hidden; box-sizing: border-box; font-family: Kalam, cursive; color: #1D2A52; white-space: pre"><div style="font-weight: 700; font-size: 16px">{{s.head}}</div>{{s.notes}}</a>
+<div style="display: flex; align-items: center; justify-content: space-between"><span>Page {{s.n}}</span><button type="button" aria-label="{{s.move}}" style="width: 44px; height: 44px; margin-right: -10px; border: 0; background: transparent; color: {{mut}}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h14M5 15h14"></path></svg></button></div></div>
+</sc-for>
+<a href="{{toAdd}}" style="height: 158px; box-sizing: border-box; border: 1.5px dashed {{mut}}; border-radius: 3px; color: {{ink}}; text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 500"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add page</a>
+</div>
+</sc-if>
+<sc-if value="{{isR}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; margin-top: 6px">
+<sc-for list="{{recs}}" as="r" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 14px; min-height: 76px; border-bottom: 1px solid {{line}}">
+<button type="button" onClick="{{r.toggle}}" aria-label="{{r.label}}" style="width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: {{r.fill}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center"><sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></sc-if><sc-if value="{{r.off}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg></sc-if></button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500; font-size: 17px">{{r.name}}</span><span style="color: {{mut}}; font-size: 15px">{{r.info}}</span>
+<sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="height: 4px; border-radius: 2px; background: {{line}}; margin-top: 6px"><div style="width: 34%; height: 4px; border-radius: 2px; background: {{acc}}"></div></div></sc-if></div>
+<button type="button" aria-label="More options" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: {{ink}}; margin-right: -12px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01"></path></svg></button>
+</div>
+</sc-for>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 22px"><button type="button" style="border: 1.5px solid {{mut}}; border-radius: 14px; background: transparent; color: {{ink}}; font: inherit; font-size: 18px; font-weight: 500; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 50%; background: {{rec}}"></span>Record</button><button type="button" style="border: 1.5px solid {{mut}}; border-radius: 14px; background: transparent; color: {{ink}}; font: inherit; font-size: 18px; font-weight: 500; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add file</button></div>
+<p style="margin: 18px 0 0; color: {{mut}}; font-size: 15px; line-height: 22px">A recording plays only when you press play. It keeps going when you open the notes.</p>
+</div>
+</sc-if>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px 24px; background: {{bg}}; border-top: 1px solid {{line}}"><a href="{{toReader}}" style="border: 0; border-radius: 14px; background: {{acc}}; color: {{on}}; font: inherit; font-size: 18px; font-weight: 600; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0">Open notes</a></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"tab":{"editor":"enum","options":["notes","recordings"],"default":"notes"},"playing":{"editor":null},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = {};
+  renderVals() {
+    const light = (this.props.theme ?? 'dark') === 'light';
+    const t = light
+      ? { bg:'#FAF6EC', card:'#FFFFFF', ink:'#1C1A17', mut:'#6A645A', acc:'#7A1F2B', on:'#FFF8EE', line:'#E2DACA', sheet2:'#E9E1CF', sheet3:'#D8CEB8', edge:'#DDD4C1' }
+      : { bg:'#0F0F11', card:'#1C1C20', ink:'#F3EFE6', mut:'#A8A39A', acc:'#D4AF6A', on:'#1A1408', line:'#2C2B30', sheet2:'#A39D90', sheet3:'#66625A', edge:'transparent' };
+    const x = light ? 'Light' : '';
+    const to = { toLibrary: light ? 'LibraryLight.dc.html' : 'Main.dc.html', toSong:'Song'+x+'.dc.html', toSetlists:'Setlist'+x+'.dc.html', toSettings:'Settings'+x+'.dc.html', toAdd:'Editor'+x+'.dc.html' };
+    const cur = this.state.playing === undefined ? (this.props.playing ?? -1) : this.state.playing;
+    const recs = [['Class with teacher','12:40, added 3 December'],['Home practice','6:05, added 19 December']].map((a,i)=>({ name:a[0], info:a[1], on:cur===i, off:cur!==i, label:(cur===i?'Pause ':'Play ')+a[0], fill:cur===i?t.acc:t.card, fg:cur===i?t.on:t.ink, toggle:()=>this.setState({ playing: cur===i?-1:i }) }));
+    const pg = [["Pallavi","S R G P | N S' |\nS' N P G | R S |\nG P N S' | R' S' |\nN P G R | S , ||","#FBFAF5"],["Anupallavi","P N S' R' | N S' |\nG' R' S' N | P , |\nR' S' N P | G R |\nS , , , | , , ||","#F4ECD6"],["Charanam","G G R S | R G |\nP , G R | S N |\nP N S R | G P |\nN P G R | S , ||","#FBFAF5"]].map((a,i)=>({ n:i+1, head:a[0], notes:a[1], paper:a[2], move:'Move page '+(i+1) }));
+    const tab = this.state.tab ?? this.props.tab ?? 'notes'; const isN = tab !== 'recordings';
+    return { ...t, ...to, recs, pg, rec: light?'#B3261E':'#F0665C', tags:['Hamsadhwani','Adi','Concert'], toReader:'Reader'+x+'.dc.html', isN, isR:!isN, goN:()=>this.setState({tab:'notes'}), goR:()=>this.setState({tab:'recordings'}), cN:isN?t.ink:t.mut, cR:isN?t.mut:t.ink, bN:isN?t.acc:'transparent', bR:isN?'transparent':t.acc };
+  }
+}
+</script>
+</body>
+</html>

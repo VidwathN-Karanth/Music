@@ -1,0 +1,418 @@
+package io.github.vidwathnkaranth.songnotes.core.storage
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.OsConstants
+import io.github.vidwathnkaranth.songnotes.R
+import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
+import io.github.vidwathnkaranth.songnotes.core.model.FileJson
+import io.github.vidwathnkaranth.songnotes.core.model.Page
+import io.github.vidwathnkaranth.songnotes.core.model.Setlist
+import io.github.vidwathnkaranth.songnotes.core.model.SetlistFile
+import io.github.vidwathnkaranth.songnotes.core.model.Song
+import io.github.vidwathnkaranth.songnotes.core.model.SongFile
+import io.github.vidwathnkaranth.songnotes.core.render.PageRenderer
+import io.github.vidwathnkaranth.songnotes.core.settings.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+
+sealed interface LibraryState {
+    /** Settings are still being read. Lasts a few milliseconds. */
+    data object Starting : LibraryState
+
+    /** No library yet, or [lost] when its folder can no longer be opened. */
+    data class NoFolder(val lost: Boolean = false) : LibraryState
+    data class Ready(val songs: List<Song>, val setlists: List<Setlist>, val checking: Boolean = false) : LibraryState {
+        fun song(id: String) = songs.find { it.id == id }
+        fun setlist(id: String) = setlists.find { it.id == id }
+    }
+}
+
+/** A page the user chose but has not saved yet. */
+data class Incoming(val id: String, val uri: Uri, val name: String, val pdfPage: Int? = null)
+
+/**
+ * The one place the screens talk to about songs and setlists.
+ *
+ * Changes appear on screen at once and are written to the folder in the background, one at a time.
+ * `index.json` in the app's private storage is only a cache for a fast start; the folder always wins.
+ */
+class Library(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val settings: SettingsStore,
+    private val renderer: PageRenderer,
+) {
+    @Serializable private data class Index(val rootId: String, val songs: List<Song>, val setlists: List<Setlist>)
+
+    private val _state = MutableStateFlow<LibraryState>(LibraryState.Starting)
+    val state: StateFlow<LibraryState> = _state.asStateFlow()
+    private val _busy = MutableStateFlow<String?>(null)
+    /** What is being copied right now, for the progress line. */
+    val busy: StateFlow<String?> = _busy.asStateFlow()
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    private val writing = Mutex()
+    private val indexFile = File(context.filesDir, "index.json")
+    private lateinit var tree: SafTree
+    private lateinit var store: LibraryStore
+
+    val ready get() = _state.value as? LibraryState.Ready
+    fun say(text: String) { _messages.trySend(text) }
+    fun uri(song: Song, file: String): Uri = tree.uri("${song.path}/$file")
+
+    // ---- opening ----
+
+    fun start() = scope.launch(Dispatchers.IO) {
+        val saved = settings.state.first { it != null }!!
+        if (saved.treeUri == null || saved.rootId == null) {
+            _state.value = LibraryState.NoFolder()
+            return@launch
+        }
+        use(Uri.parse(saved.treeUri), saved.rootId)
+        runCatching { FileJson.decodeFromString(Index.serializer(), indexFile.readText()) }.getOrNull()
+            ?.takeIf { it.rootId == saved.rootId }
+            ?.let { _state.value = LibraryState.Ready(it.songs, it.setlists, checking = true) }
+        scan()
+    }
+
+    private fun use(uri: Uri, rootId: String) {
+        tree = SafTree(context, uri, rootId)
+        store = LibraryStore(tree, pdfPageCount = { path -> runBlocking { renderer.pageCount(tree.uri(path)) } })
+    }
+
+    fun rescan() = scope.launch(Dispatchers.IO) {
+        renderer.forget()
+        (_state.value as? LibraryState.Ready)?.let { _state.value = it.copy(checking = true) }
+        scan()
+    }
+
+    private suspend fun scan() = writing.withLock {
+        try {
+            store.openOrCreate()
+            store.purgeTrash()
+            val songs = coroutineScope {
+                store.songFolders().map { folder -> async(Dispatchers.IO.limitedParallelism(6)) { load(folder) } }.awaitAll()
+            }.filterNotNull()
+            publish(withUniqueIds(songs), store.loadSetlists(::say))
+        } catch (_: FileNotFoundException) {
+            _state.value = LibraryState.NoFolder(lost = true)
+        } catch (e: IOException) {
+            say(explain(e, "The library could not be checked."))
+            _state.update { if (it is LibraryState.Ready) it.copy(checking = false) else LibraryState.NoFolder(lost = true) }
+        }
+    }
+
+    private fun load(folder: String): Song? = try {
+        store.loadSong(folder, ::say)
+    } catch (_: IOException) {
+        say("“$folder” could not be read just now. Nothing was changed.")
+        ready?.songs?.find { it.folder == folder }
+    }
+
+    /** A song folder copied in the Files app carries the same id twice; the copy gets its own. */
+    private fun withUniqueIds(songs: List<Song>): List<Song> {
+        val seen = mutableSetOf<String>()
+        return songs.sortedBy { it.folder.length }.map { song ->
+            if (seen.add(song.id) || song.readOnly) song
+            else song.copy(data = song.data.copy(id = newId())).also { store.saveSong(it) }
+        }
+    }
+
+    private fun publish(songs: List<Song>, setlists: List<Setlist>) {
+        _state.value = LibraryState.Ready(songs, setlists)
+        saveIndex()
+    }
+
+    private fun saveIndex() {
+        val now = ready ?: return
+        val rootId = settings.now.rootId ?: return
+        scope.launch(indexWriter) {
+            runCatching { indexFile.writeText(FileJson.encodeToString(Index.serializer(), Index(rootId, now.songs, now.setlists))) }
+        }
+    }
+    private val indexWriter = Dispatchers.IO.limitedParallelism(1)
+
+    /** Null on success, otherwise what to tell the user. */
+    suspend fun openFolder(uri: Uri, create: Boolean): String? = withContext(Dispatchers.IO) {
+        if (!SafTree.accepts(uri)) {
+            return@withContext "Choose a folder on this device or its memory card, not in a cloud app."
+        }
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            val picked = DocumentsContract.getTreeDocumentId(uri)
+            val rootId = findRoot(uri, picked, create)
+                ?: return@withContext "There is no library in this folder. Choose the folder that holds library.json, or create a new library."
+            writing.withLock {
+                use(uri, rootId)
+                store.openOrCreate()
+            }
+            settings.update { it.copy(treeUri = uri.toString(), rootId = rootId) }
+            settings.state.first { it?.rootId == rootId }
+            scan()
+            null
+        } catch (e: IOException) {
+            explain(e, "This folder could not be used. Choose another one.")
+        } catch (_: SecurityException) {
+            "Android did not allow access to this folder. Choose another one."
+        }
+    }
+
+    /** Uses the picked folder, or the library just inside it, or makes a new folder inside it. */
+    private fun findRoot(uri: Uri, picked: String, create: Boolean): String? {
+        val top = SafTree(context, uri, picked)
+        fun isLibrary(path: String) = top.list(path)?.any { it.name == LibraryStore.LIBRARY } == true
+        fun id(path: String) = DocumentsContract.getDocumentId(top.uri(path))
+        if (isLibrary("")) return picked
+        val children = top.list("") ?: throw FileNotFoundException(picked)
+        if (!create) {
+            children.filter { it.isFolder }.find { isLibrary(it.name) }?.let { return id(it.name) }
+            return picked.takeIf { children.any { it.isFolder && it.name == LibraryStore.SONGS } }
+        }
+        if (children.isEmpty()) return picked
+        val name = context.getString(R.string.app_name)
+        // Creating never takes over an existing folder with other things in it.
+        val free = if (children.none { it.name == name } || isLibrary(name)) name
+        else generateSequence(2) { it + 1 }.map { "$name $it" }.first { n -> children.none { it.name == n } }
+        top.makeFolder(free)
+        return id(free)
+    }
+
+    /** For showing where the library is, such as `Documents/My notes`. */
+    fun folderLabel(rootId: String?): String {
+        val (volume, path) = (rootId ?: return "").let { it.substringBefore(':') to it.substringAfter(':') }
+        return if (volume == "primary") path.ifEmpty { "Internal storage" } else "Memory card/$path"
+    }
+
+    // ---- songs ----
+
+    /** Changes a song on screen now and in the folder right after. */
+    fun updateSong(id: String, change: (SongFile) -> SongFile) {
+        val song = ready?.song(id) ?: return
+        if (song.readOnly) return say(READ_ONLY)
+        replace(song.copy(data = change(song.data)))
+        write("The change could not be saved.") { ready?.song(id)?.let(store::saveSong) }
+    }
+
+    private fun replace(song: Song) {
+        _state.update { s ->
+            if (s !is LibraryState.Ready) s
+            else if (s.songs.none { it.id == song.id }) s.copy(songs = s.songs + song)
+            else s.copy(songs = s.songs.map { if (it.id == song.id) song else it })
+        }
+        saveIndex()
+    }
+
+    /** Runs a folder change in the background. If it fails, the screen goes back to what is on disk. */
+    private fun write(problem: String, block: suspend () -> Unit) = scope.launch(Dispatchers.IO) {
+        val failed = writing.withLock {
+            try { block(); false } catch (e: IOException) { say(explain(e, problem)); true }
+        }
+        if (failed) scan()
+    }
+
+    /** Returns the new song's id, or null when it could not be saved. */
+    suspend fun createSong(title: String, tags: List<String>, pages: List<Incoming>): String? = copying("Adding “$title”") {
+        val files = pages.distinctBy { it.uri }
+        val song = store.createSong(title, tags, files.map(::newFile)) { names -> toPages(pages, files, names) }
+        replace(song)
+        song.id
+    }
+
+    suspend fun addPages(id: String, pages: List<Incoming>): Boolean = copying("Adding pages") {
+        val files = pages.distinctBy { it.uri }
+        change(id, "pages", files.map(::newFile)) { now, names -> now.copy(pages = now.pages + toPages(pages, files, names)) }
+    } ?: false
+
+    suspend fun addAudio(id: String, uris: List<Uri>): Boolean = copying("Adding recordings") {
+        val files = uris.map { Incoming(newId(), it, nameOf(it)) }
+        val lengths = files.map { duration(it.uri) }
+        change(id, "audio", files.map(::newFile)) { now, names ->
+            now.copy(audio = now.audio + names.mapIndexed { i, name ->
+                AudioTrack(newId(), "audio/$name", files[i].name.substringBeforeLast('.'), System.currentTimeMillis(), lengths[i])
+            })
+        }
+    } ?: false
+
+    /** Copies a finished take from private storage into the song. */
+    suspend fun addTake(id: String, take: File, durationMs: Long): Boolean = copying("Saving the recording") {
+        change(id, "audio", listOf(NewFile(take.name) { take.inputStream() })) { now, names ->
+            now.copy(audio = now.audio + AudioTrack(newId(), "audio/${names[0]}", names[0].substringBeforeLast('.'), System.currentTimeMillis(), durationMs))
+        }
+    } ?: false
+
+    private fun change(id: String, sub: String, files: List<NewFile>, change: (SongFile, List<String>) -> SongFile): Boolean {
+        val song = ready?.song(id) ?: throw IOException("This song is no longer in the library.")
+        if (song.readOnly) throw IOException(READ_ONLY)
+        // Copying can take a while, so the change is applied to the song as it is afterwards.
+        replace(store.addFiles(song, sub, files) { _, names -> change(ready?.song(id)?.data ?: song.data, names) })
+        return true
+    }
+
+    private suspend fun <T> copying(what: String, block: suspend () -> T): T? = withContext(Dispatchers.IO) {
+        writing.withLock {
+            _busy.value = what
+            try {
+                block()
+            } catch (e: IOException) {
+                say(explain(e, "$what did not work. Nothing was changed."))
+                null
+            } catch (_: SecurityException) {
+                say("Android no longer allows access to that file. Choose it again.")
+                null
+            } finally {
+                _busy.value = null
+            }
+        }
+    }
+
+    private fun toPages(pages: List<Incoming>, files: List<Incoming>, names: List<String>): List<Page> {
+        val byUri = files.indices.associate { files[it].uri to names[it] }
+        return pages.map { Page(newId(), "pages/${byUri.getValue(it.uri)}", it.pdfPage) }
+    }
+
+    private fun newFile(item: Incoming) = NewFile(item.name) {
+        context.contentResolver.openInputStream(item.uri) ?: throw FileNotFoundException(item.name)
+    }
+
+    fun removePages(id: String, pages: Set<String>) = edit(id) { store.removePages(it, pages) }
+    fun removeAudio(id: String, track: AudioTrack) = edit(id) { store.removeAudio(it, track) }
+
+    private fun edit(id: String, change: (Song) -> Song) {
+        if (ready?.song(id)?.readOnly == true) return say(READ_ONLY)
+        write("The change could not be saved.") { ready?.song(id)?.let { replace(change(it)) } }
+    }
+
+    fun deleteSong(id: String) = write("The song could not be moved to the trash.") {
+        val song = ready?.song(id) ?: return@write
+        store.trashSong(song)
+        _state.update { (it as LibraryState.Ready).copy(songs = it.songs.filter { s -> s.id != id }) }
+        saveIndex()
+        say("“${song.title}” is in the trash for ${LibraryStore.TRASH_DAYS} days.")
+    }
+
+    // ---- setlists ----
+
+    suspend fun createSetlist(title: String, date: String?, songs: List<String>): String? = copying("Adding “$title”") {
+        val made = store.createSetlist(SetlistFile(id = newId(), title = title, date = date, songs = songs))
+        _state.update { (it as LibraryState.Ready).copy(setlists = it.setlists + made) }
+        saveIndex()
+        made.id
+    }
+
+    fun updateSetlist(id: String, change: (SetlistFile) -> SetlistFile) {
+        val list = ready?.setlist(id) ?: return
+        if (list.readOnly) return say(READ_ONLY)
+        val next = list.copy(data = change(list.data))
+        _state.update { s -> (s as LibraryState.Ready).copy(setlists = s.setlists.map { if (it.id == id) next else it }) }
+        saveIndex()
+        write("The change could not be saved.") { ready?.setlist(id)?.let(store::saveSetlist) }
+    }
+
+    fun deleteSetlist(id: String) = write("The setlist could not be moved to the trash.") {
+        val list = ready?.setlist(id) ?: return@write
+        store.trashSetlist(list)
+        _state.update { (it as LibraryState.Ready).copy(setlists = it.setlists.filter { s -> s.id != id }) }
+        saveIndex()
+        say("“${list.title}” is in the trash. Its songs stay in the library.")
+    }
+
+    // ---- trash ----
+
+    suspend fun trash(): List<Trashed> = withContext(Dispatchers.IO) { writing.withLock { store.listTrash() } }
+
+    suspend fun restore(item: Trashed) {
+        withContext(Dispatchers.IO) {
+            writing.withLock {
+                try { store.restore(item, ready?.songs.orEmpty()) } catch (e: IOException) { say(explain(e, "It could not be put back.")) }
+            }
+            scan()
+        }
+    }
+
+    suspend fun deleteForever(items: List<Trashed>) = withContext(Dispatchers.IO) {
+        writing.withLock { items.forEach(store::deleteForever) }
+    }
+
+    // ---- choosing files ----
+
+    fun nameOf(uri: Uri): String =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment?.leaf() ?: "file"
+
+    /** Turns chosen photos and PDFs into single pages, in the order they were chosen. */
+    suspend fun incoming(uris: List<Uri>): List<Incoming> = withContext(Dispatchers.IO) {
+        uris.flatMap { uri ->
+            val type = context.contentResolver.getType(uri).orEmpty()
+            val ext = when {
+                type == "application/pdf" -> ".pdf"
+                type == "image/jpeg" -> ".jpg"
+                type.startsWith("image/") -> "." + type.substringAfter('/').substringBefore('+')
+                else -> ""
+            }
+            var name = nameOf(uri)
+            if (ext.isNotEmpty() && '.' !in name) name += ext
+            if (type == "application/pdf" || name.endsWith(".pdf", true)) {
+                if (!name.endsWith(".pdf", true)) name += ".pdf"
+                try {
+                    List(renderer.pageCount(uri)) { Incoming(newId(), uri, name, it) }
+                } catch (_: SecurityException) {
+                    say("“$name” has a password. Save a copy without one, then add that.")
+                    emptyList()
+                } catch (_: IOException) {
+                    say("“$name” is damaged or is not a PDF, so it was not added.")
+                    emptyList()
+                }
+            } else {
+                listOf(Incoming(newId(), uri, name))
+            }
+        }
+    }
+
+    private fun duration(uri: Uri): Long = runCatching {
+        android.media.MediaMetadataRetriever().use {
+            it.setDataSource(context, uri)
+            it.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong()
+        }
+    }.getOrNull() ?: 0
+
+    private fun explain(e: Throwable, fallback: String): String {
+        val full = generateSequence(e) { it.cause }.any {
+            (it as? ErrnoException)?.errno == OsConstants.ENOSPC || it.message?.contains("ENOSPC") == true ||
+                it.message?.contains("No space left") == true
+        }
+        return if (full) "The device is full. Free some space, then try again. Nothing was changed." else fallback
+    }
+
+    private companion object {
+        const val READ_ONLY = "This was made with a newer version of the app, so it can only be viewed here."
+    }
+}

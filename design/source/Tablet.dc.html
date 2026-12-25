@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tablet, landscape</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;500;600&family=Kalam:wght@400;700&family=Tiro+Kannada&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 1180px; height: 820px; box-sizing: border-box; overflow: hidden; background: {{bg}}; color: {{ink}}; font-family: 'Anek Kannada', system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; width: 344px; box-sizing: border-box; border-right: 1px solid {{line}}; padding: 28px 24px 0; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; justify-content: space-between"><span style="font-family: 'Tiro Kannada', Georgia, serif; font-size: 32px; line-height: 44px">Swaranjali</span><a href="{{toSettings}}" aria-label="Settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: {{ink}}; margin-right: -10px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"></path><circle cx="16" cy="7" r="2.6"></circle><circle cx="8" cy="17" r="2.6"></circle></svg></a></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; margin: 14px 0; border-radius: 12px; background: {{card}}"><span aria-current="page" style="height: 44px; border-radius: 9px; background: {{acc}}; color: {{on}}; font-weight: 600; display: flex; align-items: center; justify-content: center">Library</span><a href="{{toSetlists}}" style="height: 44px; color: {{ink}}; text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: center">Setlists</a></div>
+<label style="display: flex; align-items: center; height: 48px; padding: 0 14px; border-radius: 12px; border: 1.5px solid {{line}}; box-sizing: border-box"><input type="search" aria-label="Search songs and tags" placeholder="Search songs and tags" style="width: 100%; border: 0; background: transparent; color: {{ink}}; font: inherit; font-size: 16px; outline-offset: 6px"></label>
+<div style="display: flex; flex-direction: column; margin: 12px -12px 0">
+<sc-for list="{{list}}" as="r" hint-placeholder-count="7"><a href="#song" style="padding: 11px 12px; border-radius: 10px; background: {{r.bg}}; color: {{ink}}; text-decoration: none; display: flex; flex-direction: column"><span style="font-family: 'Tiro Kannada', Georgia, serif; font-size: 18px; line-height: 24px">{{r.t}}</span><span style="color: {{mut}}; font-size: 15px">{{r.d}}</span></a></sc-for></div>
+<a href="{{toAdd}}" style="position: absolute; left: 24px; right: 24px; bottom: 24px; border: 0; border-radius: 14px; background: {{acc}}; color: {{on}}; font: inherit; font-size: 18px; font-weight: 600; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add song</a>
+</div>
+<div id="song" style="position: absolute; left: 344px; right: 0; top: 0; bottom: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-direction: column">
+<div style="display: flex; align-items: flex-start; justify-content: space-between"><div><h1 style="margin: 0; font-family: 'Tiro Kannada', Georgia, serif; font-weight: 400; font-size: 40px; line-height: 48px">Vatapi Ganapatim</h1><div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap"><sc-for list="{{tags}}" as="g" hint-placeholder-count="3"><span style="padding: 5px 12px; border-radius: 6px; background: {{card}}; color: {{ink}}; font-size: 15px">{{g}}</span></sc-for></div></div><a href="{{toReader}}" style="border: 0; border-radius: 14px; background: {{acc}}; color: {{on}}; font: inherit; font-size: 18px; font-weight: 600; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0; padding: 4px 30px 0">Open notes</a></div>
+<h2 style="margin: 28px 0 12px; font-size: 18px; font-weight: 600">Notes</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px">
+<sc-for list="{{pg}}" as="s" hint-placeholder-count="3"><div style="display: flex; flex-direction: column; gap: 2px"><div aria-hidden="true" style="height: 216px; padding: 16px 13px; font-size: 14px; line-height: 32px; background: {{s.paper}}; box-shadow: 0 0 0 1px {{edge}}; border-radius: 3px; overflow: hidden; box-sizing: border-box; font-family: Kalam, cursive; color: #1D2A52; white-space: pre"><div style="font-weight: 700; font-size: 17px">{{s.head}}</div>{{s.notes}}</div><div style="display: flex; align-items: center; justify-content: space-between"><span>Page {{s.n}}</span><button type="button" aria-label="{{s.move}}" style="width: 44px; height: 44px; margin-right: -10px; border: 0; background: transparent; color: {{mut}}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h14M5 15h14"></path></svg></button></div></div></sc-for>
+<a href="{{toAdd}}" style="height: 216px; box-sizing: border-box; border: 1.5px dashed {{mut}}; border-radius: 3px; color: {{ink}}; text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 500"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add page</a></div>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 20px"><h2 style="margin: 0; font-size: 18px; font-weight: 600">Recordings</h2><div style="display: flex; gap: 12px"><button type="button" style="border: 1.5px solid {{mut}}; border-radius: 14px; background: transparent; color: {{ink}}; font: inherit; font-size: 18px; font-weight: 500; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0; height: 46px; padding: 4px 20px 0; font-size: 16px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 50%; background: {{rec}}"></span>Record</button><button type="button" style="border: 1.5px solid {{mut}}; border-radius: 14px; background: transparent; color: {{ink}}; font: inherit; font-size: 18px; font-weight: 500; height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; padding: 4px 0 0; height: 46px; padding: 4px 20px 0; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add file</button></div></div>
+<sc-for list="{{recs}}" as="r" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 14px; min-height: 76px; border-bottom: 1px solid {{line}}">
+<button type="button" onClick="{{r.toggle}}" aria-label="{{r.label}}" style="width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: {{r.fill}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center"><sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></sc-if><sc-if value="{{r.off}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg></sc-if></button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500; font-size: 17px">{{r.name}}</span><span style="color: {{mut}}; font-size: 15px">{{r.info}}</span>
+<sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="height: 4px; border-radius: 2px; background: {{line}}; margin-top: 6px"><div style="width: 34%; height: 4px; border-radius: 2px; background: {{acc}}"></div></div></sc-if></div>
+<button type="button" aria-label="More options" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: {{ink}}; margin-right: -12px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01"></path></svg></button>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"playing":{"editor":null},"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  state = {};
+  renderVals() {
+    const light = (this.props.theme ?? 'dark') === 'light';
+    const t = light
+      ? { bg:'#FAF6EC', card:'#FFFFFF', ink:'#1C1A17', mut:'#6A645A', acc:'#7A1F2B', on:'#FFF8EE', line:'#E2DACA', sheet2:'#E9E1CF', sheet3:'#D8CEB8', edge:'#DDD4C1' }
+      : { bg:'#0F0F11', card:'#1C1C20', ink:'#F3EFE6', mut:'#A8A39A', acc:'#D4AF6A', on:'#1A1408', line:'#2C2B30', sheet2:'#A39D90', sheet3:'#66625A', edge:'transparent' };
+    const x = light ? 'Light' : '';
+    const to = { toLibrary: light ? 'LibraryLight.dc.html' : 'Main.dc.html', toSong:'Song'+x+'.dc.html', toSetlists:'Setlist'+x+'.dc.html', toSettings:'Settings'+x+'.dc.html', toAdd:'Editor'+x+'.dc.html' };
+    const cur = this.state.playing === undefined ? (this.props.playing ?? -1) : this.state.playing;
+    const recs = [['Class with teacher','12:40, added 3 December'],['Home practice','6:05, added 19 December']].map((a,i)=>({ name:a[0], info:a[1], on:cur===i, off:cur!==i, label:(cur===i?'Pause ':'Play ')+a[0], fill:cur===i?t.acc:t.card, fg:cur===i?t.on:t.ink, toggle:()=>this.setState({ playing: cur===i?-1:i }) }));
+    const pg = [["Pallavi","S R G P | N S' |\nS' N P G | R S |\nG P N S' | R' S' |\nN P G R | S , ||","#FBFAF5"],["Anupallavi","P N S' R' | N S' |\nG' R' S' N | P , |\nR' S' N P | G R |\nS , , , | , , ||","#F4ECD6"],["Charanam","G G R S | R G |\nP , G R | S N |\nP N S R | G P |\nN P G R | S , ||","#FBFAF5"]].map((a,i)=>({ n:i+1, head:a[0], notes:a[1], paper:a[2], move:'Move page '+(i+1) }));
+    const list = [['Vatapi Ganapatim','3 pages, 2 recordings'],['Endaro Mahanubhavulu','5 pages, 1 recording'],['Krishna Nee Begane','2 pages'],['Raghuvamsa Sudha','4 pages, 3 recordings'],['Bantureethi Kolu','1 page'],['Nagumomu','3 pages, 1 recording']].map((a,i)=>({ t:a[0], d:a[1], bg:i===0?t.card:'transparent' }));
+    return { ...t, ...to, recs, pg, list, rec: light?'#B3261E':'#F0665C', tags:['Hamsadhwani','Adi','Concert'], toReader:'Reader'+x+'.dc.html' };
+  }
+}
+</script>
+</body>
+</html>

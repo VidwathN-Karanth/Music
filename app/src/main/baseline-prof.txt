@@ -1,0 +1,2 @@
+HSPLio/github/vidwathnkaranth/songnotes/**;->**(**)**
+Lio/github/vidwathnkaranth/songnotes/**;

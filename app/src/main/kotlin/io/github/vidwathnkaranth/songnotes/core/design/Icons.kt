@@ -1,0 +1,44 @@
+package io.github.vidwathnkaranth.songnotes.core.design
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/** The icons drawn in the approved screens, as the same 24-unit line paths. */
+object Icons {
+    private fun line(path: String, width: Float = 1.8f) = ImageVector.Builder("icon", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = width,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        ).build()
+
+    private fun solid(path: String) = ImageVector.Builder("icon", 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
+
+    private fun circle(x: Float, y: Float, r: Float) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
+
+    val Settings = line("M4 7h9M19 7h1M4 17h1M11 17h9" + circle(16f, 7f, 2.6f) + circle(8f, 17f, 2.6f), 1.7f)
+    val Search = line(circle(11f, 11f, 6.5f) + "M16 16l4 4")
+    val Down = line("M6 9l6 6 6-6", 2f)
+    val Add = line("M12 5v14M5 12h14", 2.2f)
+    val Library = line("M8 4h11v13H8zM5 7v13h11")
+    val Setlists = line("M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01")
+    val Back = line("M15 5l-7 7 7 7")
+    val More = line("M12 5.5h.01M12 12h.01M12 18.5h.01", 2.6f)
+    val Handle = line("M5 9h14M5 15h14")
+    val Moon = line("M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z")
+    val Sun = line(circle(12f, 12f, 4f) + "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4")
+    val Pause = solid("M7 5h4v14H7zM13 5h4v14h-4z")
+    val Play = solid("M8 5l11 7-11 7z")
+    val Lock = line("M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3")
+    val Turning = line("M5 4h9l5 5v11H5zM14 4v5h5")
+    val Rotation = line("M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4")
+    val Edit = line("M5 19l1-4L16 5l3 3L9 18z")
+    val Close = line("M6 6l12 12M18 6L6 18")
+    val Check = line("M5 12.5l4.5 4.5L19 7.5", 2.2f)
+    val Undo = line("M9 7L4.5 11.5 9 16M5 11.5h9a5 5 0 0 1 0 10h-3")
+}
