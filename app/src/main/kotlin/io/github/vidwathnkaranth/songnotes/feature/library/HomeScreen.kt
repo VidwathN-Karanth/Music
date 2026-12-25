@@ -56,6 +56,7 @@ import io.github.vidwathnkaranth.songnotes.LocalApp
 import io.github.vidwathnkaranth.songnotes.R
 import io.github.vidwathnkaranth.songnotes.core.design.Ask
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.flushEnd
 import io.github.vidwathnkaranth.songnotes.core.design.EmptyNote
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
@@ -186,7 +187,7 @@ fun NameDialog(title: String, hint: String, confirm: String, start: String, onDi
 @Composable
 private fun Header(onSettings: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
     Text(stringResource(R.string.app_name), Modifier.weight(1f).semantics { heading() }, color = Ui.c.text, style = Type.app, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    IconBtn(Icons.Settings, "Settings", onSettings)
+    IconBtn(Icons.Settings, "Settings", onSettings, flushEnd)
 }
 
 @Composable

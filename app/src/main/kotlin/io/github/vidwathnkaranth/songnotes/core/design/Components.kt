@@ -30,10 +30,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +73,10 @@ fun IconBtn(
         Alignment.Center,
     ) { Icon(icon, null, Modifier.size(Dim.icon).alpha(if (enabled) 1f else .4f), tint) }
 }
+
+/** Moves a button at the edge of a page outward, so its picture lines up with the text and not its touch area. */
+val flushStart = Modifier.offset(x = (Dim.icon - Dim.touch) / 2)
+val flushEnd = Modifier.offset(x = (Dim.touch - Dim.icon) / 2)
 
 @Composable
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
@@ -294,3 +302,16 @@ fun ProgressLine(fraction: () -> Float, modifier: Modifier = Modifier, track: Co
 
 @Composable
 fun VerticalLine() = Box(Modifier.fillMaxHeight().width(Dim.hair).background(Ui.c.line))
+
+/** A thin line with a round handle. [value] is the truth; the slider only reports where the finger wants it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LineSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    val state = remember(range) { SliderState(value, trackRange = range) }
+    SideEffect { if (state.value != value) state.value = value }
+    Slider(
+        state, onChange, modifier.semantics { contentDescription = label }, onValueChangeFinished = onDone,
+        thumb = { Box(Modifier.size(Dim.iconSmall).background(Ui.c.accent, CircleShape)) },
+        track = { ProgressLine({ (value - range.start) / (range.endInclusive - range.start) }, Modifier.fillMaxWidth()) },
+    )
+}

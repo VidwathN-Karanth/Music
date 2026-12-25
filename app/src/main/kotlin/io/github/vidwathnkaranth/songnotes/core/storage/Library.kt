@@ -3,6 +3,7 @@ package io.github.vidwathnkaranth.songnotes.core.storage
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.ErrnoException
@@ -195,7 +196,9 @@ class Library(
             children.filter { it.isFolder }.find { isLibrary(it.name) }?.let { return id(it.name) }
             return picked.takeIf { children.any { it.isFolder && it.name == LibraryStore.SONGS } }
         }
-        if (children.isEmpty()) return picked
+        // An empty folder made for this is used as it is. Documents and the like always get a folder inside.
+        val shared = listOf(Environment.DIRECTORY_DOCUMENTS, Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_PICTURES)
+        if (children.isEmpty() && picked.substringAfter(':') !in shared + "") return picked
         val name = context.getString(R.string.app_name)
         // Creating never takes over an existing folder with other things in it.
         val free = if (children.none { it.name == name } || isLibrary(name)) name

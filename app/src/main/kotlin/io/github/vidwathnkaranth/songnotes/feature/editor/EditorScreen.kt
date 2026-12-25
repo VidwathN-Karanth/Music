@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +54,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +66,7 @@ import io.github.vidwathnkaranth.songnotes.core.design.Dim
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
 import io.github.vidwathnkaranth.songnotes.core.design.LineButton
+import io.github.vidwathnkaranth.songnotes.core.design.LineSlider
 import io.github.vidwathnkaranth.songnotes.core.design.Shapes
 import io.github.vidwathnkaranth.songnotes.core.design.Stage
 import io.github.vidwathnkaranth.songnotes.core.design.Tabs
@@ -176,7 +176,7 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
     }
 
     val picture = @Composable { modifier: Modifier ->
-        Box(modifier.fillMaxSize().background(Stage.desk).clipToBounds().systemGestureExclusion(), Alignment.Center) {
+        Box(modifier.fillMaxSize().background(Stage.desk).clipToBounds(), Alignment.Center) {
             val src = source
             when {
                 failed -> Text("This page’s file is missing or damaged.", color = Stage.text, style = Type.body)
@@ -289,13 +289,9 @@ private fun Pair2(first: @Composable RowScope.(Modifier) -> Unit, second: @Compo
 @Composable
 private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float, Boolean) -> Unit) {
     var moving by remember { mutableStateOf(false) }
-    Column {
-        Text(label, color = Ui.c.text, style = Type.body)
-        Slider(
-            value.coerceIn(range), { onChange(it, !moving); moving = true }, Modifier.semantics { contentDescription = label },
-            valueRange = range, onValueChangeFinished = { moving = false },
-            colors = SliderDefaults.colors(thumbColor = Ui.c.accent, activeTrackColor = Ui.c.accent, inactiveTrackColor = Ui.c.line),
-        )
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Dim.m), Alignment.CenterVertically) {
+        Text(label, Modifier.weight(.42f), color = Ui.c.text, style = Type.body)
+        LineSlider(label, value.coerceIn(range), range, { onChange(it, !moving); moving = true }, { moving = false }, Modifier.weight(1f))
     }
 }
 
@@ -329,8 +325,11 @@ private fun CropView(source: Bitmap, edit: Edit, onChange: (List<List<Float>>) -
     var held by remember { mutableStateOf(-1) }
     fun view(c: List<Float>) = toView.at(Offset(c[0] * source.width, c[1] * source.height))
     val done by rememberUpdatedState(onChange)
+    val density = LocalDensity.current
+    // Android allows only a short stretch of each side to be kept from its Back swipe, so ask for the corners alone.
+    val noBackSwipe = corners.fold(Modifier as Modifier) { m, c -> m.systemGestureExclusion { Rect(view(c), with(density) { Dim.cropReach.toPx() }) } }
     Box(
-        Modifier.fillMaxSize().onSizeChanged { size = it }
+        Modifier.fillMaxSize().onSizeChanged { size = it }.then(noBackSwipe)
             .semantics { contentDescription = "Crop corners. Drag to fit the page, or use Find edges" }
             .pointerInput(toView) {
                 awaitEachGesture {
@@ -399,7 +398,7 @@ private fun ResultView(page: Bitmap?, marks: Bitmap?, brushing: Boolean, onHold:
     val hold by rememberUpdatedState(onHold)
     val finish by rememberUpdatedState(onStroke)
     Box(
-        Modifier.fillMaxSize().onSizeChanged { size = it }.semantics { contentDescription = "Preview of the page" }
+        Modifier.fillMaxSize().onSizeChanged { size = it }.systemGestureExclusion().semantics { contentDescription = "Preview of the page" }
             .pointerInput(brushing, fit) {
                 val back = Matrix().also { fit.invert(it) }
                 awaitEachGesture {

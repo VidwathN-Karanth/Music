@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import io.github.vidwathnkaranth.songnotes.LocalApp
 import io.github.vidwathnkaranth.songnotes.core.design.BottomBar
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.flushStart
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
 import io.github.vidwathnkaranth.songnotes.core.design.MainButton
@@ -85,7 +86,7 @@ fun ImportScreen(song: Song?, onClose: () -> Unit, onSaved: (String) -> Unit) {
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                 Column(verticalArrangement = Arrangement.spacedBy(Dim.m)) {
-                    IconBtn(Icons.Back, "Cancel", onClose)
+                    IconBtn(Icons.Back, "Cancel", onClose, flushStart)
                     ScreenTitle(if (song == null) "New song" else "Add to ${song.title}")
                     if (song == null) {
                         TextInput(title, { title = it }, "Title")

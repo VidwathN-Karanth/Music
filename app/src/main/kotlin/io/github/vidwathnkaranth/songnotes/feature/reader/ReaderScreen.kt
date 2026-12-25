@@ -3,7 +3,6 @@ package io.github.vidwathnkaranth.songnotes.feature.reader
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
-import android.view.KeyEvent
 import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -233,18 +232,18 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
 
     // ---- pedal and back ----
 
-    val onKey by rememberUpdatedState { event: KeyEvent ->
+    val onKey by rememberUpdatedState { key: Int, pressed: Boolean ->
         val dir = when {
             !settings.pedal -> 0
-            event.keyCode in settings.nextKeys -> 1
-            event.keyCode in settings.previousKeys -> -1
+            key in settings.nextKeys -> 1
+            key in settings.previousKeys -> -1
             else -> 0
         }
-        if (dir != 0 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) { timerPaused = true; turn(dir) }
+        if (dir != 0 && pressed) { timerPaused = true; turn(dir) }
         dir != 0
     }
     DisposableEffect(Unit) {
-        val handler: (KeyEvent) -> Boolean = { onKey(it) }
+        val handler = { key: Int, pressed: Boolean -> onKey(key, pressed) }
         activity.keyHandler = handler
         onDispose { if (activity.keyHandler === handler) activity.keyHandler = null }
     }
@@ -319,7 +318,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
         TouchRules(
             locked, settings.swipe, settings.edgeTaps, mayTurn = ::mayTurn,
             turned = { guard.turned(SystemClock.uptimeMillis()); panel = null }, turn = ::turn,
-            touched = { if (settings.timer) timerPaused = true },
+            touched = { if (settings.timer && !controls) timerPaused = true },
             centreTap = { if (panel != null) panel = null else controls = !controls },
             doubleTap = { at ->
                 if (zoom.on) zoom.reset() else zoom.change(2.5f, Offset.Zero, at, Size(size.width.toFloat(), size.height.toFloat()))
@@ -359,7 +358,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
         if (settings.timer && timerPaused) {
             Text(
                 "Timer paused. Tap to go on",
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) Dim.readerTools + Dim.s else Dim.huge).clip(Shapes.pill)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls || locked) Dim.readerTools + Dim.s else Dim.huge).clip(Shapes.pill)
                     .background(Stage.panel).clickable(role = Role.Button) { timerPaused = false }.padding(horizontal = Dim.l, vertical = Dim.m),
                 color = Stage.text, style = Type.small,
             )

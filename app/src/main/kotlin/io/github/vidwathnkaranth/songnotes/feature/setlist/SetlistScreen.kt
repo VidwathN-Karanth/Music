@@ -42,6 +42,8 @@ import io.github.vidwathnkaranth.songnotes.LocalApp
 import io.github.vidwathnkaranth.songnotes.core.design.Ask
 import io.github.vidwathnkaranth.songnotes.core.design.BottomBar
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.flushEnd
+import io.github.vidwathnkaranth.songnotes.core.design.flushStart
 import io.github.vidwathnkaranth.songnotes.core.design.EmptyNote
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
@@ -110,8 +112,8 @@ fun SetlistScreen(
             item(contentType = "head") {
                 Column(Modifier.padding(bottom = Dim.l)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        if (onBack != null) IconBtn(Icons.Back, "Back to setlists", onBack) else Text("")
-                        MenuHost(menu) { IconBtn(Icons.More, "More options", it) }
+                        if (onBack != null) IconBtn(Icons.Back, "Back to setlists", onBack, flushStart) else Text("")
+                        MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
                     }
                     ScreenTitle(setlist.title)
                     Text(listOfNotNull(setlistDate(setlist.data.date), count(order.size, "song")).joinToString(", "), color = Ui.c.muted, style = Type.body)
@@ -197,7 +199,7 @@ fun PickSongsScreen(setlist: Setlist, songs: List<Song>, onClose: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.padding(horizontal = Dim.gutter), Arrangement.spacedBy(Dim.m)) {
-            IconBtn(Icons.Back, "Cancel", onClose)
+            IconBtn(Icons.Back, "Cancel", onClose, flushStart)
             ScreenTitle("Add to ${setlist.title}")
             TextInput(query, { query = it }, "Search songs and tags", icon = Icons.Search)
         }

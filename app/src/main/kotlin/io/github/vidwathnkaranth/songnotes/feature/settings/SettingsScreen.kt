@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,8 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.vidwathnkaranth.songnotes.BuildConfig
@@ -49,10 +45,12 @@ import io.github.vidwathnkaranth.songnotes.MainActivity
 import io.github.vidwathnkaranth.songnotes.core.design.ActionRow
 import io.github.vidwathnkaranth.songnotes.core.design.Ask
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.flushStart
 import io.github.vidwathnkaranth.songnotes.core.design.EmptyNote
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
 import io.github.vidwathnkaranth.songnotes.core.design.LineButton
+import io.github.vidwathnkaranth.songnotes.core.design.LineSlider
 import io.github.vidwathnkaranth.songnotes.core.design.ScreenTitle
 import io.github.vidwathnkaranth.songnotes.core.design.Section
 import io.github.vidwathnkaranth.songnotes.core.design.Segments
@@ -75,7 +73,7 @@ import java.util.Locale
 private fun Screen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().statusBarsPadding(), Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Dim.contentMax).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Dim.gutter).padding(top = Dim.s, bottom = Dim.huge)) {
-            IconBtn(Icons.Back, "Back", onBack)
+            IconBtn(Icons.Back, "Back", onBack, flushStart)
             ScreenTitle(title)
             content()
         }
@@ -117,11 +115,7 @@ fun SettingsScreen(onBack: () -> Unit, onTrash: () -> Unit, onLicences: () -> Un
         Column(Modifier.fillMaxWidth().underline().padding(vertical = Dim.s)) {
             Text("Shortest time between turns", color = Ui.c.text, style = Type.row)
             Text("${String.format(Locale.getDefault(), "%.1f", gap)} seconds, while Stage lock is on", color = Ui.c.muted, style = Type.small)
-            Slider(
-                gap, { gap = Math.round(it * 10) / 10f }, Modifier.semantics { contentDescription = "Shortest time between turns" }, valueRange = 0f..3f,
-                onValueChangeFinished = { set { it.copy(lockGapSeconds = gap) } },
-                colors = SliderDefaults.colors(thumbColor = Ui.c.accent, activeTrackColor = Ui.c.accent, inactiveTrackColor = Ui.c.line),
-            )
+            LineSlider("Shortest time between turns", gap, 0f..3f, { gap = Math.round(it * 10) / 10f }, { set { it.copy(lockGapSeconds = gap) } })
         }
         SwitchRow("Keep screen on", "While notes are open", s.keepScreenOn, { v -> set { it.copy(keepScreenOn = v) } })
 
@@ -179,12 +173,12 @@ private fun LearnPedal(onDone: () -> Unit) {
     val activity = LocalActivity.current as MainActivity
     var next by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
-        val handler: (KeyEvent) -> Boolean = handler@{ e ->
-            if (e.keyCode in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_POWER)) return@handler false
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
-                if (next == 0) next = e.keyCode
-                else if (e.keyCode != next) {
-                    val forward = next; val back = e.keyCode
+        val handler = handler@{ key: Int, pressed: Boolean ->
+            if (key in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_POWER)) return@handler false
+            if (pressed) {
+                if (next == 0) next = key
+                else if (key != next) {
+                    val forward = next; val back = key
                     app.settings.update { it.copy(nextKeys = it.nextKeys + forward - back, previousKeys = it.previousKeys + back - forward) }
                     app.library.say("Pedal learned.")
                     onDone()
@@ -209,7 +203,7 @@ fun TrashScreen(onBack: () -> Unit) {
     var forever by remember { mutableStateOf<List<Trashed>?>(null) }
     LaunchedEffect(Unit) { items = app.library.trash() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = Dim.gutter)) {
-        IconBtn(Icons.Back, "Back", onBack)
+        IconBtn(Icons.Back, "Back", onBack, flushStart)
         ScreenTitle("Trash")
         val list = items ?: return@Column
         if (list.isEmpty()) return@Column EmptyNote("Nothing here", "Deleted songs, setlists, pages and recordings wait here for ${LibraryStore.TRASH_DAYS} days.")

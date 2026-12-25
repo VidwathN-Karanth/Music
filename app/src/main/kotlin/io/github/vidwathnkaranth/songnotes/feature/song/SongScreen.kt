@@ -53,6 +53,8 @@ import io.github.vidwathnkaranth.songnotes.LocalApp
 import io.github.vidwathnkaranth.songnotes.core.design.Ask
 import io.github.vidwathnkaranth.songnotes.core.design.BottomBar
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.flushEnd
+import io.github.vidwathnkaranth.songnotes.core.design.flushStart
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
 import io.github.vidwathnkaranth.songnotes.core.design.LineButton
@@ -149,13 +151,13 @@ fun SongScreen(
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                 Column {
                     if (!wide) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack)
-                        MenuHost(menu) { IconBtn(Icons.More, "More options", it) }
+                        if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack, flushStart)
+                        MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ScreenTitle(song.title, Modifier.weight(1f))
                         if (wide) {
-                            MenuHost(menu) { IconBtn(Icons.More, "More options", it) }
+                            MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
                             MainButton("Open notes", { onRead(null) }, Modifier.padding(start = Dim.m), enabled = pages.isNotEmpty())
                         }
                     }

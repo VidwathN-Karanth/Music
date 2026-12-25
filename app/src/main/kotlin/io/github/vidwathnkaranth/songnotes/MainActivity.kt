@@ -3,6 +3,7 @@ package io.github.vidwathnkaranth.songnotes
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -60,6 +61,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import io.github.vidwathnkaranth.songnotes.core.design.AppTheme
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
+import io.github.vidwathnkaranth.songnotes.core.design.flushStart
 import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
 import io.github.vidwathnkaranth.songnotes.core.design.Icons
 import io.github.vidwathnkaranth.songnotes.core.design.MainButton
@@ -109,8 +111,14 @@ sealed interface Route : NavKey {
 }
 
 class MainActivity : ComponentActivity() {
-    /** The reader listens here, so a pedal works wherever the focus is. */
-    var keyHandler: ((KeyEvent) -> Boolean)? = null
+    /**
+     * The reader listens here, so a pedal works wherever the focus is.
+     * Gets the key, and whether this is a new press and not a repeat or a release. Returns true to use it up.
+     */
+    var keyHandler: ((key: Int, pressed: Boolean) -> Boolean)? = null
+        set(value) { field = value; listeningSince = SystemClock.uptimeMillis() }
+    private var listeningSince = 0L
+    private var lastPress = 0L
     val shared = MutableStateFlow<List<Uri>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -136,7 +144,16 @@ class MainActivity : ComponentActivity() {
         shared.value = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = keyHandler?.invoke(event) == true || super.dispatchKeyEvent(event)
+    /**
+     * After a touch, Android keeps the first arrow or page key for itself and only its repeat or release arrives here.
+     * So a press counts the first time its start time is seen, whichever part of it comes first.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = keyHandler ?: return super.dispatchKeyEvent(event)
+        val pressed = event.downTime != lastPress && event.downTime > listeningSince
+        lastPress = event.downTime
+        return handler(event.keyCode, pressed) || super.dispatchKeyEvent(event)
+    }
 }
 
 private val stackSaver = listSaver<SnapshotStateList<Route>, String>(
@@ -277,7 +294,7 @@ private fun SharedScreen(uris: List<Uri>, songs: List<Song>, onClose: () -> Unit
     var chosen by remember { mutableStateOf(false) }
     fun choose(song: Song?) { if (!chosen) { chosen = true; onChosen(song) } }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = Dim.gutter), Arrangement.spacedBy(Dim.m)) {
-        IconBtn(Icons.Back, "Cancel", onClose)
+        IconBtn(Icons.Back, "Cancel", onClose, flushStart)
         ScreenTitle(if (onlyAudio) "Add recording to" else "Add to")
         if (!onlyAudio) MainButton("A new song", { choose(null) }, Modifier.fillMaxWidth(), Icons.Add)
         if (onlyAudio && songs.isEmpty()) Text("Add a song first. Recordings belong to a song.", color = Ui.c.muted, style = Type.body)
