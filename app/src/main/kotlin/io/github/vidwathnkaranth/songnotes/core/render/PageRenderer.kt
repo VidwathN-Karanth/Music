@@ -1,5 +1,15 @@
 package io.github.vidwathnkaranth.songnotes.core.render
 
+import io.github.vidwathnkaranth.songnotes.core.model.lyricPages
+import io.github.vidwathnkaranth.songnotes.core.model.isPartName
+import io.github.vidwathnkaranth.songnotes.core.model.isLyrics
+import io.github.vidwathnkaranth.songnotes.core.design.Stage
+import io.github.vidwathnkaranth.songnotes.R
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.graphics.toArgb
+import android.text.style.ForegroundColorSpan
+import android.text.Spanned
+import android.text.SpannableStringBuilder
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -74,7 +84,8 @@ class PageRenderer(private val context: Context) {
 
     /** The untouched original, at most [side] pixels on its longer side. */
     suspend fun original(uri: Uri, pdfPage: Int?, side: Int): Bitmap = withContext(Dispatchers.IO) {
-        if (pdfPage != null) pdfLock.withLock {
+        if (uri.isLyrics()) lyrics(uri, pdfPage ?: 0, side)
+        else if (pdfPage != null) pdfLock.withLock {
             pdf(uri).openPage(pdfPage).use { page ->
                 val k = side.toFloat() / max(page.width, page.height)
                 val bitmap = Bitmap.createBitmap(max(1, (page.width * k).toInt()), max(1, (page.height * k).toInt()), Bitmap.Config.ARGB_8888)
@@ -119,6 +130,7 @@ class PageRenderer(private val context: Context) {
     fun cachedThumb(uri: Uri, pdfPage: Int?, edit: Edit?, width: Int): Bitmap? = thumbs["$uri|$pdfPage|$edit|$width"]
 
     private suspend fun render(uri: Uri, pdfPage: Int?, edit: Edit, maxW: Int, maxH: Int): Bitmap {
+        if (uri.isLyrics()) return original(uri, pdfPage, min(maxH, (maxW * PAPER).toInt()))
         if (edit.isNothing) {
             // A page is limited by width or height, never both, so ask for the exact longer side.
             val side = fitSide(uri, pdfPage, maxW, maxH)
@@ -213,6 +225,31 @@ class PageRenderer(private val context: Context) {
         return page
     }
 
+    private val serif by lazy { ResourcesCompat.getFont(context, R.font.playfair) }
+    private fun Uri.isLyrics() = lastPathSegment?.isLyrics() == true
+
+    /** One page of saved lyrics, set like a printed song sheet, [h] pixels high. */
+    private fun lyrics(uri: Uri, part: Int, h: Int): Bitmap {
+        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: throw FileNotFoundException(uri.toString())
+        val pages = lyricPages(text)
+        val shown = SpannableStringBuilder(pages[part.coerceIn(pages.indices)])
+        var at = 0
+        shown.toString().lines().forEach { line ->
+            if (isPartName(line)) shown.setSpan(ForegroundColorSpan(Stage.redPen.toArgb()), at, at + line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            at += line.length + 1
+        }
+        val w = max(1, (h / PAPER).toInt())
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.eraseColor(Stage.lyricPaper.toArgb())
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Stage.lyricInk.toArgb(); typeface = serif; fontVariationSettings = "'wght' 600"; fontFeatureSettings = "lnum"; textSize = w * .05f }
+        fun set() = StaticLayout.Builder.obtain(shown, 0, shown.length, paint, max(1, (w * .84f).toInt())).setLineSpacing(0f, 1.25f).build()
+        var layout = set()
+        // Some scripts are wider or taller than the split counts on, so the letters shrink until everything is on the page.
+        while (layout.height > h * .88f && paint.textSize > w * .015f) { paint.textSize *= .94f; layout = set() }
+        Canvas(out).run { translate(w * .08f, h * .06f); layout.draw(this) }
+        return out
+    }
+
     private fun note(text: String, maxW: Int, maxH: Int): Bitmap {
         val w = min(maxW, (maxH / 1.414f).toInt()).coerceAtLeast(1); val h = (w * 1.414f).toInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -240,6 +277,7 @@ class PageRenderer(private val context: Context) {
 
     companion object {
         private const val MAX_SIDE = 4096
+        private const val PAPER = 1.414f
 
         fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 

@@ -1,5 +1,9 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
+import io.github.vidwathnkaranth.songnotes.core.design.Tick
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.alpha
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,17 +55,21 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> =
 fun LazyGridItemScope.PageCell(
     state: ReorderableLazyGridState, id: String, number: Int, count: Int, height: Dp, uri: Uri, pdfPage: Int?, edit: Edit?,
     note: String?, menu: List<MenuItem>, onOpen: (() -> Unit)?, onMove: (Int) -> Unit, onDropped: () -> Unit,
+    name: String = "Page $number", shown: Boolean = true, onShown: ((Boolean) -> Unit)? = null,
 ) {
     ReorderableItem(state, id) { dragging ->
         Column(Modifier.scale(if (dragging) 1.04f else 1f)) {
             val open = if (onOpen != null) Modifier.clickable(onClickLabel = "Open notes here", role = Role.Button, onClick = onOpen) else Modifier
-            PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).longPressDraggableHandle(onDragStopped = onDropped).then(open).clearAndSetSemantics {
-                contentDescription = "Page $number"
-                if (onOpen != null) onClick("Open notes here") { onOpen(); true }
-            })
+            Box {
+                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).alpha(if (shown) 1f else .45f).longPressDraggableHandle(onDragStopped = onDropped).then(open).clearAndSetSemantics {
+                    contentDescription = name
+                    if (onOpen != null) onClick("Open notes here") { onOpen(); true }
+                })
+                if (onShown != null) Tick(shown, "$name shows in setlists", onShown, Modifier.align(Alignment.TopEnd))
+            }
             Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Page $number", color = Ui.c.text, style = Type.body)
+                    Text(name, color = if (shown) Ui.c.text else Ui.c.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (note != null) Text(note, color = Ui.c.accent, style = Type.small)
                 }
                 val moves = listOfNotNull(
@@ -71,7 +79,7 @@ fun LazyGridItemScope.PageCell(
                 MenuHost(moves + menu) { openMenu ->
                     Box(
                         Modifier.size(Dim.touch).draggableHandle(onDragStopped = onDropped).clip(Shapes.pill).clickable(role = Role.Button, onClick = openMenu)
-                            .clearAndSetSemantics { contentDescription = "Move or change page $number"; onClick { openMenu(); true } },
+                            .clearAndSetSemantics { contentDescription = "Move or change $name"; onClick { openMenu(); true } },
                         Alignment.Center,
                     ) { Icon(Icons.Handle, null, Modifier.size(Dim.icon), Ui.c.muted) }
                 }
@@ -85,13 +93,13 @@ fun LazyGridItemScope.PageCell(
 fun AddCell(text: String, height: Dp, sources: List<MenuItem>) = MenuHost(sources) { open ->
     val color = Ui.c.muted
     Column(
-        Modifier.fillMaxWidth().height(height).clip(Shapes.sheet).drawBehind {
+        Modifier.fillMaxWidth().height(height).clip(Shapes.page).drawBehind {
             val w = Dim.stroke.toPx()
-            drawRoundRect(color, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 3, w * 2.4f))), cornerRadius = CornerRadius(w * 2))
+            drawRoundRect(color, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 3, w * 2.4f))), cornerRadius = CornerRadius(Dim.s.toPx()))
         }.clickable(role = Role.Button, onClick = open),
         Arrangement.spacedBy(Dim.s, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Add, null, Modifier.size(Dim.iconSmall), Ui.c.text)
-        Text(text, color = Ui.c.text, style = Type.body)
+        Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.accent)
+        Text(text, color = Ui.c.text, style = Type.body, textAlign = TextAlign.Center)
     }
 }

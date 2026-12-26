@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,16 +87,36 @@ val flushStart = Modifier.offset(x = (Dim.icon - Dim.touch) / 2)
 val flushEnd = Modifier.offset(x = (Dim.touch - Dim.icon) / 2)
 
 @Composable
-fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
+fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, small: Boolean = false) {
     val c = Ui.c
     Row(
-        modifier.heightIn(min = Dim.button).alpha(if (enabled) 1f else .45f).clip(Shapes.button).background(c.accent)
-            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = Dim.xl),
+        modifier.heightIn(min = if (small) Dim.touch else Dim.button).alpha(if (enabled) 1f else .45f).clip(Shapes.button).background(c.accent)
+            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) Dim.l else Dim.xl),
         Arrangement.Center, Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, Modifier.padding(end = Dim.s).size(Dim.iconSmall), c.onAccent)
-        Text(text, color = c.onAccent, style = Type.button, textAlign = TextAlign.Center)
+        Text(text, color = c.onAccent, style = if (small) Type.segment else Type.button, textAlign = TextAlign.Center)
     }
+}
+
+/** Shows in setlists, or not. The touch area is bigger than the mark. */
+@Composable
+fun Tick(on: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) = Box(
+    modifier.size(Dim.touch).clip(CircleShape).toggleable(on, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = label },
+    Alignment.Center,
+) { TickMark(on) }
+
+@Composable
+fun TickMark(on: Boolean) = Box(
+    Modifier.size(Dim.tick).background(if (on) Ui.c.accent else if (Ui.c.dark) Stage.veil else Ui.c.card, CircleShape)
+        .border(Dim.stroke, if (on) Ui.c.accent else if (Ui.c.dark) CoverInk.cream else Ui.c.muted, CircleShape),
+    Alignment.Center,
+) { if (on) Icon(Icons.Check, null, Modifier.size(Dim.l), Ui.c.onAccent) }
+
+/** An icon in a soft gold circle. */
+@Composable
+fun Medal(icon: ImageVector) = Box(Modifier.size(Dim.buttonSmall).background(Ui.c.accent.copy(alpha = .16f), CircleShape), Alignment.Center) {
+    Icon(icon, null, Modifier.size(Dim.icon), Ui.c.accent)
 }
 
 @Composable
@@ -192,19 +214,19 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier) =
 
 @Composable
 fun Section(text: String) =
-    Text(text, Modifier.padding(top = Dim.xl).semantics { heading() }, color = Ui.c.accent, style = Type.section)
+    Text(text, Modifier.padding(top = Dim.xl).semantics { heading() }, color = Ui.c.text, style = Type.section)
 
 @Composable
 fun Tags(tags: List<String>, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.FlowRow(modifier, Arrangement.spacedBy(Dim.s), Arrangement.spacedBy(Dim.s)) {
-        tags.forEach { Text(it, Modifier.background(Ui.c.card, Shapes.tag).padding(horizontal = Dim.m, vertical = Dim.xs), color = Ui.c.text, style = Type.small) }
+        tags.forEach { Text(it, Modifier.background(Ui.c.accent.copy(alpha = .15f), Shapes.pill).padding(horizontal = Dim.m, vertical = Dim.xs), color = Ui.c.accent, style = Type.small) }
     }
 }
 
 @Composable
 fun TextInput(
     value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
-    fill: Color = Ui.c.card, icon: ImageVector? = null, outlined: Boolean = false,
+    fill: Color = Ui.c.field, icon: ImageVector? = null, shape: Shape = Shapes.field, keyboard: KeyboardType = KeyboardType.Text,
     capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences, done: ImeAction = ImeAction.Done,
     focus: Boolean = false,
 ) {
@@ -214,15 +236,14 @@ fun TextInput(
     val shown = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
     val focuser = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { focuser.requestFocus() }
-    val shape = Modifier.clip(Shapes.field).background(fill)
     BasicTextField(
         shown, { typed = it; if (it.text != value) onChange(it.text) },
         modifier.fillMaxWidth().focusRequester(focuser).semantics { contentDescription = hint },
         textStyle = Type.body.copy(color = c.text), singleLine = true, cursorBrush = SolidColor(c.accent),
-        keyboardOptions = KeyboardOptions(capitals, imeAction = done),
+        keyboardOptions = KeyboardOptions(capitals, autoCorrectEnabled = keyboard != KeyboardType.Uri, keyboardType = keyboard, imeAction = done),
     ) { field ->
         Row(
-            (if (outlined) shape.border(Dim.stroke, c.line, Shapes.field) else shape).heightIn(min = Dim.field).padding(horizontal = Dim.dot),
+            Modifier.clip(shape).background(fill).border(Dim.hair, c.line, shape).heightIn(min = Dim.field).padding(horizontal = Dim.dot),
             Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
         ) {
             if (icon != null) Icon(icon, null, Modifier.size(Dim.iconSmall), c.muted)
@@ -288,7 +309,7 @@ fun EmptyNote(title: String, text: String, modifier: Modifier = Modifier, action
 /** The bar at the bottom of Song and Setlist that holds the one important button. */
 @Composable
 fun BottomBar(content: @Composable BoxScope.() -> Unit) =
-    Box(Modifier.fillMaxWidth().background(Ui.c.background).overline().padding(horizontal = Dim.gutter, vertical = Dim.dot), content = content)
+    Box(Modifier.fillMaxWidth().background(Ui.c.background).padding(horizontal = Dim.gutter, vertical = Dim.m), content = content)
 
 @Composable
 fun <T> Tabs(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {

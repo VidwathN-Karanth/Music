@@ -36,7 +36,8 @@ data class Settings(
     val batterySaver: Boolean = false,
 
     val quiet: Boolean = true,
-    val quietExplained: Boolean = false,
+    /** The permission screen has been seen once. */
+    val setupDone: Boolean = false,
     val allowAlarms: Boolean = false,
     val allowStarred: Boolean = false,
     val lockSetlists: Boolean = true,

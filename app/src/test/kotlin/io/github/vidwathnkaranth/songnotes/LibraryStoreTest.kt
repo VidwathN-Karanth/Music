@@ -1,5 +1,10 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
+import io.github.vidwathnkaranth.songnotes.core.model.shownWith
+import io.github.vidwathnkaranth.songnotes.core.model.Video
+import io.github.vidwathnkaranth.songnotes.core.model.Shows
+import io.github.vidwathnkaranth.songnotes.core.model.SCHEMA_VERSION
 import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
 import io.github.vidwathnkaranth.songnotes.core.model.CleanMode
 import io.github.vidwathnkaranth.songnotes.core.model.Edit
@@ -101,7 +106,7 @@ class LibraryStoreTest {
 
     @Test fun `a newer file opens read-only and is never overwritten`() {
         val song = newSong()
-        val newer = songJson().readText().replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+        val newer = songJson().readText().replace("\"schemaVersion\": $SCHEMA_VERSION", "\"schemaVersion\": ${SCHEMA_VERSION + 1}")
         songJson().writeText(newer)
         assertTrue(store.loadSong("Vatapi")!!.readOnly)
         assertThrows(IllegalStateException::class.java) { store.saveSong(store.loadSong("Vatapi")!!) }
@@ -190,8 +195,90 @@ class LibraryStoreTest {
         assertEquals(1, store.loadSetlists().size)
     }
 
+    @Test fun `ticks, video links and lyrics survive a new app and a cut-off save`() {
+        var song = store.saveLyrics(newSong(), null, "Pallavi\nla la la")
+        val lyrics = song.pages.last()
+        assertTrue(lyrics.isLyrics)
+        song = song.copy(data = song.data.copy(videos = listOf(Video("v1", "https://youtu.be/x", "Concert")), hidden = setOf("id-b.jpg", "v1")))
+        store.saveSong(song)
+        assertEquals(song, storeOn(FileTree(root)).loadSong("Vatapi"))
+        store.saveSong(song.copy(data = song.data.copy(title = "Later")))
+        songJson().writeText(songJson().readText().take(60))
+        assertEquals(song, store.loadSong("Vatapi"))
+        assertEquals("Pallavi\nla la la", store.readLyrics(song, lyrics.file))
+    }
+
+    @Test fun `what a setlist shows survives a new app and a cut-off save`() {
+        val shows = mapOf("song" to Shows(listOf("p2", "p1"), setOf("p3")))
+        val list = store.createSetlist(SetlistFile(id = "s", title = "Temple", songs = listOf("song"), shows = shows))
+        assertEquals(shows, storeOn(FileTree(root)).loadSetlists().single().data.shows)
+        store.saveSetlist(list.copy(data = list.data.copy(shows = emptyMap())))
+        File(root, "Setlists/Temple.json").writeText("{\"id\":")
+        assertEquals(shows, store.loadSetlists().single().data.shows)
+    }
+
+    @Test fun `files of the first version open with everything ticked and are saved as the new version`() {
+        val song = newSong()
+        songJson().writeText("""{"schemaVersion": 1, "id": "old", "title": "Vatapi", "pages": [{"id": "p", "file": "pages/a.jpg"}]}""")
+        val old = store.loadSong("Vatapi")!!
+        assertFalse(old.readOnly)
+        assertEquals(old, old.shownWith(null))
+        store.saveSong(old)
+        assertTrue(songJson().readText().contains("\"schemaVersion\": $SCHEMA_VERSION"))
+        assertEquals("old", store.loadSong(song.folder)!!.id)
+    }
+
+    @Test fun `lyrics keep their place and page when they change, and the old text goes to the trash`() {
+        var song = store.saveLyrics(newSong(), null, "one")
+        song = song.copy(data = song.data.copy(pages = song.pages.reversed()))
+        val before = song.pages.first()
+        song = store.saveLyrics(song, before.file, (1..40).joinToString("\n") { "line $it" })
+        assertEquals(before.id, song.pages.first().id)
+        assertEquals(3, song.pages.count { it.isLyrics })
+        assertEquals(listOf(0, 1, 2), song.pages.take(3).map { it.pdfPage })
+        assertFalse(File(root, "Songs/Vatapi/${before.file}").exists())
+        store.restore(store.listTrash().single(), listOf(song))
+        assertEquals("one", store.readLyrics(store.loadSong("Vatapi")!!, store.loadSong("Vatapi")!!.pages.last().file))
+    }
+
+    @Test fun `storage full while saving lyrics keeps the old ones`() {
+        val song = store.saveLyrics(newSong(), null, "one")
+        val full = storeOn(FullAfter(FileTree(root), writes = 0))
+        assertThrows(IOException::class.java) { full.saveLyrics(song, song.pages.last().file, "two") }
+        assertEquals(song, store.loadSong("Vatapi"))
+        assertEquals("one", store.readLyrics(song, song.pages.last().file))
+    }
+
+    @Test fun `with song json lost, lyrics files become pages again`() {
+        store.saveLyrics(newSong(files = arrayOf("a.jpg")), null, (1..20).joinToString("\n") { "line $it" })
+        File(root, "Songs/Vatapi").listFiles()!!.filter { it.isFile }.forEach { it.delete() }
+        assertEquals(2, store.loadSong("Vatapi")!!.pages.count { it.isLyrics })
+    }
+
+    @Test fun `a music link and its cover survive a new app, a cut-off save and a full disk`() {
+        val link = MusicLink("m", "https://open.spotify.com/track/1")
+        val plain = newSong().let { it.copy(data = it.data.copy(links = listOf(link))) }
+        store.saveSong(plain)
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).saveCard(plain, link.copy(title = "Hill"), file("Hill.jpg")) }
+        assertEquals(plain, store.loadSong("Vatapi"))
+
+        var song = store.saveCard(plain, link.copy(title = "Hill"), file("Hill.jpg"))
+        assertEquals("covers/Hill.jpg", song.links.single().cover)
+        assertEquals(song, storeOn(FileTree(root)).loadSong("Vatapi"))
+        store.saveSong(song.copy(data = song.data.copy(title = "Later")))
+        songJson().writeText(songJson().readText().take(60))
+        assertEquals(song, store.loadSong("Vatapi"))
+
+        song = store.saveCard(song, song.links.single(), file("Hill.jpg"))
+        assertEquals(listOf(song.links.single().cover), File(root, "Songs/Vatapi/covers").list()!!.map { "covers/$it" })
+        song = store.removeLink(song, song.links.single())
+        assertEquals(0, File(root, "Songs/Vatapi/covers").list()!!.size)
+        assertEquals(song, store.saveCard(song, link, file("Late.jpg")))
+        assertEquals(song, store.loadSong("Vatapi"))
+    }
+
     @Test fun names() {
-        assertEquals("ವಾತಾಪಿ ಗಣಪತಿಂ", LibraryStore.safeName("ವಾತಾಪಿ ಗಣಪತಿಂ"))
+        assertEquals("वातापि गणपतिं", LibraryStore.safeName("वातापि गणपतिं"))
         assertEquals("a b c", LibraryStore.safeName(" ../a/b:c. ".replace("..", "")))
         assertEquals(80, LibraryStore.safeName("x".repeat(200) + ".jpg").length)
         assertTrue(LibraryStore.safeName("x".repeat(200) + ".jpg").endsWith(".jpg"))

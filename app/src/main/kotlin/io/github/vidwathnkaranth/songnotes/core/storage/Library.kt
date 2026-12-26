@@ -2,6 +2,7 @@ package io.github.vidwathnkaranth.songnotes.core.storage
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -11,13 +12,16 @@ import android.system.OsConstants
 import io.github.vidwathnkaranth.songnotes.R
 import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
 import io.github.vidwathnkaranth.songnotes.core.model.FileJson
+import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
 import io.github.vidwathnkaranth.songnotes.core.model.Page
 import io.github.vidwathnkaranth.songnotes.core.model.Setlist
 import io.github.vidwathnkaranth.songnotes.core.model.SetlistFile
+import io.github.vidwathnkaranth.songnotes.core.model.Shows
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import io.github.vidwathnkaranth.songnotes.core.render.PageRenderer
 import io.github.vidwathnkaranth.songnotes.core.settings.SettingsStore
+import io.github.vidwathnkaranth.songnotes.core.web.fetchCard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -270,6 +274,40 @@ class Library(
         }
     } ?: false
 
+    /** Saves lyrics as pages, in place of the file [old] or after the last page. */
+    suspend fun saveLyrics(id: String, old: String?, text: String): Boolean = copying("Saving the lyrics") {
+        val song = ready?.song(id) ?: throw IOException("This song is no longer in the library.")
+        if (song.readOnly) throw IOException(READ_ONLY)
+        replace(store.saveLyrics(song, old, text))
+        true
+    } ?: false
+
+    /** Null when the file is missing or cannot be read. */
+    suspend fun lyrics(song: Song, file: String): String? = withContext(Dispatchers.IO) { runCatching { store.readLyrics(song, file) }.getOrNull() }
+
+    /** The link is saved at once; its card follows when the internet has answered. */
+    fun addLink(id: String, url: String) {
+        val link = MusicLink(newId(), url, added = System.currentTimeMillis())
+        if (ready?.song(id)?.links?.any { it.url == url } == true) return say("This link is already here.")
+        updateSong(id) { it.copy(links = it.links + link) }
+        loadCard(id, link)
+    }
+
+    /** The internet can be slow, so nothing else waits for it. */
+    fun loadCard(id: String, link: MusicLink) = scope.launch {
+        if (ready?.song(id)?.readOnly == true) return@launch
+        val (card, picture) = fetchCard(link.url) ?: return@launch say("The card could not be loaded. The link still works.")
+        val file = picture?.let { bytes ->
+            // Only a real picture may land in the user's folder.
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+            if (size.outWidth > 0) NewFile("${card.title.take(60)}.${size.outMimeType.substringAfter('/').replace("jpeg", "jpg")}") { bytes.inputStream() } else null
+        }
+        write("The card could not be saved.") { ready?.song(id)?.let { replace(store.saveCard(it, link.copy(title = card.title, artist = card.artist), file)) } }
+    }
+
+    fun removeLink(id: String, link: MusicLink) = edit(id) { store.removeLink(it, link) }
+
     private fun change(id: String, sub: String, files: List<NewFile>, change: (SongFile, List<String>) -> SongFile): Boolean {
         val song = ready?.song(id) ?: throw IOException("This song is no longer in the library.")
         if (song.readOnly) throw IOException(READ_ONLY)
@@ -322,8 +360,8 @@ class Library(
 
     // ---- setlists ----
 
-    suspend fun createSetlist(title: String, date: String?, songs: List<String>): String? = copying("Adding “$title”") {
-        val made = store.createSetlist(SetlistFile(id = newId(), title = title, date = date, songs = songs))
+    suspend fun createSetlist(title: String, songs: List<String>, shows: Map<String, Shows> = emptyMap()): String? = copying("Adding “$title”") {
+        val made = store.createSetlist(SetlistFile(id = newId(), title = title, songs = songs, shows = shows))
         _state.update { (it as LibraryState.Ready).copy(setlists = it.setlists + made) }
         saveIndex()
         made.id

@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.feature.welcome
 
+import io.github.vidwathnkaranth.songnotes.core.design.Staff
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,8 +74,8 @@ fun WelcomeScreen(lost: Boolean) {
 
     val words = @Composable { modifier: Modifier ->
         Column(modifier) {
+            Staff(Modifier.fillMaxWidth().height(Dim.staffHead), clefAt = Dim.xs)
             Text(stringResource(R.string.app_name), color = Ui.c.text, style = Type.hero)
-            Text(stringResource(R.string.app_name_local), color = Ui.c.accent, style = Type.heroLocal)
             Text(
                 problem ?: if (lost) "Your library folder can’t be opened. It may have been moved or renamed. Your files are not deleted: choose the folder again."
                 else "Your notes and recordings live in a normal folder on this device. If you ever remove the app, the folder stays. Open it again and everything is back.",

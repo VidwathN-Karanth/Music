@@ -39,6 +39,9 @@ object Icons {
     val Rotation = line("M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4")
     val Edit = line("M5 19l1-4L16 5l3 3L9 18z")
     val Close = line("M6 6l12 12M18 6L6 18")
+    val Link = line("M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1-1")
+    val Mic = line("M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21")
+    val Bell = line("M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4")
     val Check = line("M5 12.5l4.5 4.5L19 7.5", 2.2f)
     val Undo = line("M9 7L4.5 11.5 9 16M5 11.5h9a5 5 0 0 1 0 10h-3")
 }

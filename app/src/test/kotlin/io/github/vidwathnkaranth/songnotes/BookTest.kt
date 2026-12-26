@@ -1,7 +1,7 @@
 package io.github.vidwathnkaranth.songnotes
 
 import androidx.compose.ui.geometry.Offset
-import io.github.vidwathnkaranth.songnotes.core.design.DarkStage
+import io.github.vidwathnkaranth.songnotes.core.design.ConcertHall
 import io.github.vidwathnkaranth.songnotes.core.design.Manuscript
 import io.github.vidwathnkaranth.songnotes.core.design.Stage
 import io.github.vidwathnkaranth.songnotes.core.model.Page
@@ -66,7 +66,7 @@ class BookTest {
 
     @Test fun `every text colour is readable`() {
         fun contrast(a: Color, b: Color): Float { val (x, y) = listOf(a.luminance(), b.luminance()).sortedDescending(); return (x + .05f) / (y + .05f) }
-        for (p in listOf(DarkStage, Manuscript)) for ((name, pair) in mapOf(
+        for (p in listOf(ConcertHall, Manuscript)) for ((name, pair) in mapOf(
             "text" to (p.text to p.background), "text on card" to (p.text to p.card), "muted" to (p.muted to p.background),
             "muted on card" to (p.muted to p.card), "accent" to (p.accent to p.background), "button" to (p.onAccent to p.accent),
         )) assertTrue("$name in ${if (p.dark) "dark" else "light"}: ${contrast(pair.first, pair.second)}", contrast(pair.first, pair.second) >= 4.5f)

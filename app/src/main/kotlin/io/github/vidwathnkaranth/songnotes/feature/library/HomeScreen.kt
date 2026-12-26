@@ -1,5 +1,12 @@
 package io.github.vidwathnkaranth.songnotes.feature.library
 
+import androidx.compose.runtime.MutableState
+import io.github.vidwathnkaranth.songnotes.core.quiet.rememberNeeds
+import io.github.vidwathnkaranth.songnotes.core.quiet.Need
+import io.github.vidwathnkaranth.songnotes.core.design.Staff
+import io.github.vidwathnkaranth.songnotes.core.design.Medal
+import io.github.vidwathnkaranth.songnotes.core.design.Cover
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +72,6 @@ import io.github.vidwathnkaranth.songnotes.core.design.MenuHost
 import io.github.vidwathnkaranth.songnotes.core.design.MenuItem
 import io.github.vidwathnkaranth.songnotes.core.design.Segments
 import io.github.vidwathnkaranth.songnotes.core.design.Shapes
-import io.github.vidwathnkaranth.songnotes.core.design.SongSheets
 import io.github.vidwathnkaranth.songnotes.core.design.TextInput
 import io.github.vidwathnkaranth.songnotes.core.design.Type
 import io.github.vidwathnkaranth.songnotes.core.design.Ui
@@ -108,12 +114,11 @@ fun arrange(songs: List<Song>, query: String, sort: Sort, opened: Map<String, Lo
 @Composable
 fun HomeScreen(
     library: LibraryState.Ready, onSong: (String) -> Unit, onSetlist: (String) -> Unit, onSettings: () -> Unit,
-    onImport: (List<Incoming>) -> Unit, detail: @Composable (song: String?, setlist: String?) -> Unit,
+    onImport: (List<Incoming>) -> Unit, onNewSetlist: () -> Unit, made: MutableState<String?>, detail: @Composable (song: String?, setlist: String?) -> Unit,
 ) {
     val app = LocalApp.current
     val settings = app.settings.state.collectAsStateWithLifecycle().value ?: return
     var onSetlists by rememberSaveable { mutableStateOf(false) }
-    var newSetlist by rememberSaveable { mutableStateOf(false) }
     var newSong by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf(settings.query) }
@@ -121,6 +126,8 @@ fun HomeScreen(
     val expanded = LocalConfiguration.current.screenWidthDp >= Dim.expanded.value
     val songs = remember(library.songs, query, settings.sort, settings.opened) { arrange(library.songs, query, settings.sort, settings.opened) }
     val setlists = remember(library.setlists) { library.setlists.sortedWith(compareBy(nullsLast()) { it.data.date }) }
+    // A setlist that was just made is the one to look at.
+    LaunchedEffect(made.value) { made.value?.let { onSetlists = true; picked = it; made.value = null } }
     fun search(text: String) { query = text; app.settings.update { it.copy(query = text) } }
     val sources = pageSources(onImport) + MenuItem("Empty song") { newSong = true }
 
@@ -131,17 +138,18 @@ fun HomeScreen(
             Column(Modifier.width(Dim.listPane).fillMaxHeight().padding(horizontal = Dim.xl).navigationBarsPadding().padding(top = Dim.l, bottom = Dim.xl)) {
                 Header(onSettings)
                 Segments(listOf(false to "Library", true to "Setlists"), onSetlists, { onSetlists = it; picked = null }, Modifier.padding(vertical = Dim.m))
-                if (!onSetlists) TextInput(query, ::search, "Search songs and tags", fill = Color.Transparent, outlined = true)
+                PermissionCard(settings)
+                if (!onSetlists) TextInput(query, ::search, "Search songs and tags", Modifier.padding(top = Dim.s), icon = Icons.Search, shape = Shapes.pill)
                 LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m)) {
                     if (onSetlists) {
-                        items(setlists, { it.id }, { 1 }) { s -> PaneRow(s.title, setlistLine(s), s.id == shownSetlist) { picked = s.id } }
+                        items(setlists, { it.id }, { 1 }) { s -> PaneRow(null, s.title, setlistLine(s), s.id == shownSetlist) { picked = s.id } }
                     } else {
-                        items(songs, { it.id }, { 0 }) { s -> PaneRow(s.title, s.summary(), s.id == shownSong) { picked = s.id } }
+                        items(songs, { it.id }, { 0 }) { s -> PaneRow(s.id, s.title, s.summary(), s.id == shownSong) { picked = s.id } }
                     }
                     if (!onSetlists && songs.isEmpty()) item { NoSongs(query) }
                     if (onSetlists && setlists.isEmpty()) item { NoSetlists() }
                 }
-                if (onSetlists) MainButton("New setlist", { newSetlist = true }, Modifier.fillMaxWidth(), Icons.Add)
+                if (onSetlists) MainButton("New setlist", onNewSetlist, Modifier.fillMaxWidth(), Icons.Add)
                 else MenuHost(sources) { open -> MainButton("Add song", open, Modifier.fillMaxWidth(), Icons.Add) }
             }
             VerticalLine()
@@ -150,26 +158,23 @@ fun HomeScreen(
     } else {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
-                Column(Modifier.fillMaxSize().padding(top = Dim.l)) {
+                Column(Modifier.fillMaxSize().padding(top = Dim.s)) {
                     Box(Modifier.padding(horizontal = Dim.gutter)) { Header(onSettings) }
+                    Staff(Modifier.fillMaxWidth().height(Dim.staffHead))
                     if (onSetlists) SetlistList(setlists, onSetlist)
                     else SongGrid(songs, library.songs.size, query, ::search, settings, onSong)
                 }
                 val fab = Modifier.align(Alignment.BottomEnd).padding(Dim.gutter)
-                if (onSetlists) Fab("New setlist", fab) { newSetlist = true }
+                if (onSetlists) Fab("New setlist", fab, onNewSetlist)
                 else MenuHost(sources, fab) { open -> Fab("Add song", Modifier, open) }
             }
-            Row(Modifier.fillMaxWidth().background(Ui.c.background).overline().navigationBarsPadding().height(Dim.navBar)) {
+            Row(Modifier.fillMaxWidth().background(Ui.c.card.copy(alpha = .6f)).overline().navigationBarsPadding().height(Dim.navBar)) {
                 NavItem("Library", Icons.Library, !onSetlists, Modifier.weight(1f)) { onSetlists = false }
                 NavItem("Setlists", Icons.Setlists, onSetlists, Modifier.weight(1f)) { onSetlists = true }
             }
         }
     }
 
-    if (newSetlist) NameDialog("New setlist", "Name, for example Temple concert", "Create", "", { newSetlist = false }) { name ->
-        newSetlist = false
-        scope.launch { app.library.createSetlist(name, null, emptyList())?.let { if (expanded) picked = it else onSetlist(it) } }
-    }
     if (newSong) NameDialog("New song", "Title", "Create", "", { newSong = false }) { name ->
         newSong = false
         scope.launch { app.library.createSong(name, emptyList(), emptyList())?.let { if (expanded) picked = it else onSong(it) } }
@@ -180,7 +185,7 @@ fun HomeScreen(
 fun NameDialog(title: String, hint: String, confirm: String, start: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(start) }
     Ask(title, "", confirm, { onDone(text.trim()) }, onDismiss, canConfirm = text.isNotBlank(), body = {
-        TextInput(text, { text = it }, hint, fill = Ui.c.background, focus = true)
+        TextInput(text, { text = it }, hint, focus = true)
     })
 }
 
@@ -199,7 +204,10 @@ private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (Str
     LifecycleStartEffect(Unit) { onStopOrDispose { save() } }
     val columns = if (LocalConfiguration.current.screenWidthDp >= Dim.medium.value) 3 else 2
     if (total > 0) {
-        Box(Modifier.padding(horizontal = Dim.gutter).padding(top = Dim.m)) { TextInput(query, onQuery, "Search songs and tags", icon = Icons.Search) }
+        Column(Modifier.padding(horizontal = Dim.gutter).padding(top = Dim.xs), Arrangement.spacedBy(Dim.m)) {
+            TextInput(query, onQuery, "Search songs and tags", icon = Icons.Search, shape = Shapes.pill)
+            PermissionCard(settings)
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = Dim.gutter), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(if (songs.size == total) count(total, "song") else "${songs.size} of ${count(total, "song")}", color = Ui.c.muted, style = Type.small)
             MenuHost(Sort.entries.map { s -> MenuItem(s.label) { app.settings.update { it.copy(sort = s) } } }) { open ->
@@ -210,15 +218,14 @@ private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (Str
             }
         }
     }
-    val saver = settings.batterySaver
     LazyVerticalGrid(
         GridCells.Fixed(columns), Modifier.fillMaxSize(), state, PaddingValues(Dim.gutter, Dim.xs, Dim.gutter, Dim.huge * 2),
-        horizontalArrangement = Arrangement.spacedBy(Dim.l), verticalArrangement = Arrangement.spacedBy(Dim.gutter),
+        horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalArrangement = Arrangement.spacedBy(Dim.gutter),
     ) {
         if (songs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { NoSongs(query) }
         items(songs, { it.id }, contentType = { 0 }) { song ->
-            Column(Modifier.clip(Shapes.sheet).clickable(role = Role.Button) { onSong(song.id) }) {
-                SongSheets(song, Modifier.fillMaxWidth().height(Dim.songCard), saver)
+            Column(Modifier.clip(Shapes.page).clickable(role = Role.Button) { onSong(song.id) }.padding(bottom = Dim.xs)) {
+                Cover(song.id, song.title, Modifier.fillMaxWidth().height(Dim.songCard))
                 Spacer(Modifier.height(Dim.s))
                 Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(song.summary(), color = Ui.c.muted, style = Type.small)
@@ -240,9 +247,15 @@ private fun SetlistList(setlists: List<Setlist>, onSetlist: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Dim.gutter, Dim.m, Dim.gutter, Dim.huge * 2)) {
         if (setlists.isEmpty()) item { NoSetlists() }
         items(setlists, { it.id }, { 0 }) { s ->
-            Column(Modifier.fillMaxWidth().heightIn(min = Dim.row).clickable(role = Role.Button) { onSetlist(s.id) }.underline().padding(vertical = Dim.m)) {
-                Text(s.title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(setlistLine(s), color = Ui.c.muted, style = Type.small)
+            Row(
+                Modifier.padding(bottom = Dim.m).fillMaxWidth().clip(Shapes.card).background(Ui.c.card).clickable(role = Role.Button) { onSetlist(s.id) }.padding(Dim.l),
+                Arrangement.spacedBy(Dim.l), Alignment.CenterVertically,
+            ) {
+                Medal(Icons.Setlists)
+                Column(Modifier.weight(1f)) {
+                    Text(s.title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(setlistLine(s), color = Ui.c.muted, style = Type.small)
+                }
             }
         }
     }
@@ -251,11 +264,33 @@ private fun SetlistList(setlists: List<Setlist>, onSetlist: (String) -> Unit) {
 private fun setlistLine(s: Setlist) = listOfNotNull(setlistDate(s.data.date), count(s.data.songs.size, "song")).joinToString(", ")
 
 @Composable
-private fun PaneRow(title: String, detail: String, on: Boolean, onClick: () -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(Shapes.row).background(if (on) Ui.c.card else Color.Transparent).selectable(on, onClick = onClick).padding(Dim.m),
+private fun PaneRow(song: String?, title: String, detail: String, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Shapes.cover).background(if (on) Ui.c.card else Color.Transparent).selectable(on, onClick = onClick).padding(Dim.s),
+    Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
 ) {
-    Text(title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(detail, color = Ui.c.muted, style = Type.small, maxLines = 1)
+    if (song != null) Cover(song, title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) else Medal(Icons.Setlists)
+    Column {
+        Text(title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(detail, color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** One thing the phone does not allow yet, with the way to fix it. */
+@Composable
+private fun PermissionCard(settings: Settings) {
+    val needs = rememberNeeds()
+    val need = needs.missing.firstOrNull { it != Need.Quiet || settings.quiet } ?: return
+    Row(
+        Modifier.fillMaxWidth().background(Ui.c.alert, Shapes.card).border(Dim.hair, Ui.c.alertEdge, Shapes.card).padding(start = Dim.l, end = Dim.s, top = Dim.s, bottom = Dim.s),
+        Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
+    ) {
+        Icon(need.icon, null, Modifier.size(Dim.icon), Ui.c.accent)
+        Column(Modifier.weight(1f)) {
+            Text(need.missing, color = Ui.c.text, style = Type.segment)
+            Text(need.risk, color = Ui.c.text.copy(alpha = .8f), style = Type.small)
+        }
+        MainButton("Fix", { needs.ask(need) }, small = true)
+    }
 }
 
 @Composable
@@ -270,9 +305,10 @@ private fun Fab(text: String, modifier: Modifier, onClick: () -> Unit) = Row(
 
 @Composable
 private fun NavItem(label: String, icon: ImageVector, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val color = if (on) Ui.c.accent else Ui.c.muted
     Column(modifier.fillMaxHeight().selectable(on, role = Role.Tab, onClick = onClick), Arrangement.spacedBy(Dim.xs, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(Dim.icon), color)
-        Text(label, color = color, style = Type.segment)
+        Box(Modifier.size(Dim.huge + Dim.l, Dim.xxl).background(if (on) Ui.c.accent else Color.Transparent, Shapes.pill), Alignment.Center) {
+            Icon(icon, null, Modifier.size(Dim.icon), if (on) Ui.c.onAccent else Ui.c.muted)
+        }
+        Text(label, color = if (on) Ui.c.text else Ui.c.muted, style = Type.segment)
     }
 }

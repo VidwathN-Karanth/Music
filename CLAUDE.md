@@ -3,7 +3,8 @@
 Native Kotlin and Jetpack Compose app for phones and tablets. The full plan is `docs/PLAN.md`: read it before any work.
 Where the code differs from the plan, `docs/DECISIONS.md` says why and wins.
 
-- `design/*.png`: the approved screens. Match them. Song names and notes in them are examples.
+- `design/concert-hall/*.png`: the approved look since beta 3. Match it. Song names and notes in it are examples.
+- `design/*.png`: the first screens. They still count where `concert-hall` shows nothing newer, such as the editor.
 - `design/source/`: the same screens as HTML, for exact colours, sizes and spacing. Do not ship or copy this code into the app.
 - `samples/`: a real page to test with, and the cleanup result to compare against.
 - `reference/cleanup.py`: the tested photo cleanup. Rewrite it in Kotlin; do not ship Python.
@@ -17,7 +18,10 @@ Where the code differs from the plan, `docs/DECISIONS.md` says why and wins.
 - No file, PDF or image work on the main thread.
 - Battery saver never turns animations off. Only the system reduced-motion setting does.
 - Change brightness through the reader window only. Never write the system brightness setting.
-- No network permission in version 1.
+- The internet is used in one file only, `core/web/Web.kt`, for lyrics from a website and music link cards, and only after the user asks. Everything else works offline.
+- Music links (Spotify, Apple Music, YouTube Music) stay in the library. They never reach a setlist or the reader.
+- Editing stays in the library. Setlists and notes opened from a setlist offer none.
+- No Kannada text or Kannada-named fonts in the app.
 - No hard-coded colours or sizes outside core/design.
 - Every storage change needs a recovery test.
 

@@ -1,14 +1,19 @@
 package io.github.vidwathnkaranth.songnotes.core.storage
 
+import java.time.format.DateTimeFormatter
+import java.time.LocalDateTime
 import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
 import io.github.vidwathnkaranth.songnotes.core.model.FileJson
 import io.github.vidwathnkaranth.songnotes.core.model.LibraryFile
+import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
 import io.github.vidwathnkaranth.songnotes.core.model.Page
 import io.github.vidwathnkaranth.songnotes.core.model.SCHEMA_VERSION
 import io.github.vidwathnkaranth.songnotes.core.model.Setlist
 import io.github.vidwathnkaranth.songnotes.core.model.SetlistFile
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
+import io.github.vidwathnkaranth.songnotes.core.model.isLyrics
+import io.github.vidwathnkaranth.songnotes.core.model.lyricPages
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.SerializationStrategy
@@ -93,12 +98,7 @@ class LibraryStore(
         val path = "$SONGS/$folder"
         val pages = files("$path/pages").flatMap { name ->
             val file = "pages/$name"
-            if (name.isPdf()) {
-                val count = runCatching { pdfPageCount("$path/$file") }.getOrDefault(1)
-                List(count) { Page(newId(), file, it) }
-            } else {
-                listOf(Page(newId(), file))
-            }
+            pagesOf("$path/$file", file)
         }
         val audio = files("$path/audio").map { AudioTrack(newId(), "audio/$it", it.substringBeforeLast('.'), now()) }
         if (pages.isEmpty() && audio.isEmpty() && SONG !in names) return null
@@ -109,6 +109,12 @@ class LibraryStore(
         }
         report("“$folder” was rebuilt from its files. Check the page order.")
         return Song(folder, song, readOnly)
+    }
+
+    /** One page for a photo, several for a PDF or long lyrics. */
+    private fun pagesOf(path: String, file: String): List<Page> {
+        val count = runCatching { if (file.isPdf()) pdfPageCount(path) else if (file.isLyrics()) lyricPages(tree.readText(path)).size else 0 }.getOrDefault(1)
+        return if (count == 0) listOf(Page(newId(), file)) else List(count) { Page(newId(), file, it) }
     }
 
     private fun files(path: String) =
@@ -143,14 +149,14 @@ class LibraryStore(
 
     fun saveSong(song: Song) {
         check(!song.readOnly) { "Read-only" }
-        save("${song.path}/$SONG", "${song.path}/$BACKUP", SongFile.serializer(), song.data)
+        save("${song.path}/$SONG", "${song.path}/$BACKUP", SongFile.serializer(), song.data.copy(schemaVersion = SCHEMA_VERSION))
     }
 
     fun saveSetlist(setlist: Setlist) {
         check(!setlist.readOnly) { "Read-only" }
         val path = "$SETLISTS/${setlist.file}"
         tree.makeFolder(SETLISTS)
-        save(path, "$path.bak", SetlistFile.serializer(), setlist.data)
+        save(path, "$path.bak", SetlistFile.serializer(), setlist.data.copy(schemaVersion = SCHEMA_VERSION))
     }
 
     private fun <T> save(path: String, backup: String, format: kotlinx.serialization.KSerializer<T>, value: T) {
@@ -191,6 +197,28 @@ class LibraryStore(
             throw e
         }
     }
+
+    /**
+     * Saves lyrics as a text file with one page or more. With [old], they take that file's place in the page order.
+     * The new file is safely there before the old one goes to the trash.
+     */
+    fun saveLyrics(song: Song, old: String?, text: String): Song {
+        val next = addFiles(song, "pages", listOf(NewFile("Lyrics ${LocalDateTime.now().format(LYRICS_TIME)}.txt") { text.byteInputStream() })) { data, names ->
+            val before = data.pages.filter { old != null && it.file == old }
+            // Ids stay, so ticks and setlists still mean the same page.
+            val pages = List(lyricPages(text).size) { Page(before.getOrNull(it)?.id ?: newId(), "pages/${names[0]}", it) }
+            val at = data.pages.indexOfFirst { it.file == old }.takeIf { it >= 0 } ?: data.pages.size
+            val unticked = before.isNotEmpty() && before.last().id in data.hidden
+            data.copy(
+                pages = data.pages.take(at) + pages + data.pages.drop(at).filter { it.file != old },
+                hidden = if (unticked) data.hidden + pages.drop(before.size).map { it.id } else data.hidden,
+            )
+        }
+        if (old != null) quietly { trash("${song.path}/$old", Trashed.Kind.page, song.id, old.leaf()) }
+        return next
+    }
+
+    fun readLyrics(song: Song, file: String): String = tree.readText("${song.path}/$file")
 
     private fun copyInto(dir: String, files: List<NewFile>): List<String> {
         tree.makeFolder(dir)
@@ -241,6 +269,25 @@ class LibraryStore(
         return next
     }
 
+    /** Fills in a music link that is already in the song. An older cover goes once nothing needs it. */
+    fun saveCard(song: Song, link: MusicLink, picture: NewFile?): Song {
+        val old = song.links.find { it.id == link.id } ?: return song
+        val next = addFiles(song, "covers", listOfNotNull(picture)) { data, names ->
+            val new = link.copy(cover = names.firstOrNull()?.let { "covers/$it" } ?: old.cover)
+            data.copy(links = data.links.map { if (it.id == link.id) new else it })
+        }
+        if (picture != null) old.cover?.let { quietly { tree.delete("${song.path}/$it") } }
+        return next
+    }
+
+    /** The cover is only a copy of what the music service shows, so it does not go to the trash. */
+    fun removeLink(song: Song, link: MusicLink): Song {
+        val next = song.copy(data = song.data.copy(links = song.links.filter { it.id != link.id }))
+        saveSong(next)
+        link.cover?.let { quietly { tree.delete("${song.path}/$it") } }
+        return next
+    }
+
     private fun trash(path: String, kind: Trashed.Kind, songId: String, name: String) {
         tree.makeFolder(TRASH)
         // Everything needed to put it back is in the name, so there is no extra file to lose.
@@ -275,10 +322,7 @@ class LibraryStore(
                 val data = if (item.kind == Trashed.Kind.audio) {
                     song.data.copy(audio = song.audio + AudioTrack(newId(), file, free.substringBeforeLast('.'), now()))
                 } else {
-                    val new = if (!free.isPdf()) listOf(Page(newId(), file)) else {
-                        List(runCatching { pdfPageCount("${song.path}/$file") }.getOrDefault(1)) { Page(newId(), file, it) }
-                    }
-                    song.data.copy(pages = song.pages + new)
+                    song.data.copy(pages = song.pages + pagesOf("${song.path}/$file", file))
                 }
                 saveSong(song.copy(data = data))
             }
@@ -346,7 +390,10 @@ class LibraryStore(
 
         fun String.isPdf() = endsWith(".pdf", ignoreCase = true)
 
-        /** Keeps Kannada, Devanagari and everything else a file system allows. */
+        /** A name that is never used twice, because pictures of pages are remembered by file name. */
+        private val LYRICS_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss")
+
+        /** Keeps every script and everything else a file system allows. */
         fun safeName(name: String) = name
             .map { if (it in "\\/:*?\"<>|~" || it.isISOControl()) ' ' else it }.joinToString("")
             .replace(Regex("\\s+"), " ").trim().trimStart('.').trimEnd('.', ' ')

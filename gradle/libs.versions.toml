@@ -13,6 +13,7 @@ reorderable = "3.1.0"
 scanner = "16.0.0"
 profileinstaller = "1.4.1"
 junit = "4.13.2"
+jsoup = "1.24.1"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -31,6 +32,7 @@ serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-jso
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 document-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "scanner" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

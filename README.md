@@ -1,6 +1,6 @@
 # Sheet music app for Android
 
-Photos and PDFs of notation, kept as songs, for practice and for the stage. Works offline; the app has no internet permission.
+Photos and PDFs of notation, kept as songs, for practice and for the stage. Everything saved works offline. The internet is used only when you fetch lyrics from a website or add a music link.
 
 **Early test version.** Tested on an Android emulator only, not yet on a real phone, tablet or Bluetooth pedal.
 

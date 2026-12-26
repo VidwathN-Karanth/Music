@@ -10,7 +10,15 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Page curl | `oleksandrbalan/pagecurl` | Own curl, `feature/reader/PageSurface.kt` | Follows zoom, two pages and half pages (builder's choice) |
 | Song details | Open question | Title and tags only | Raga, tala and so on can be tags |
 | Cleanup | Open question | "Check removed marks" and "Bring back brush" | Clean can take out faint pencil |
-| Scanner | Open question | "Scan page", through Google Play services | The app itself still has no network permission |
+| Scanner | Open question | "Scan page", through Google Play services | Google's usage statistics are switched off in the manifest |
+| Internet | No permission in version 1 | Allowed, in `core/web/Web.kt` only | Lyrics from a website, and title and cover of music links. Nothing is fetched unless asked |
+| Look | "Dark stage" and "Manuscript", first screens | "Concert hall" and a light "Manuscript", `design/concert-hall` | Owner found the first look plain |
+| App name | Also in Kannada on the first screen | Latin letters only, new fonts | Owner's choice. Titles typed in any script still display |
+| Setlists | A list of songs | Each song can show its own parts in its own order, per setlist | Ticks in the library are the default; "What shows" in a setlist is a copy and never changes the library |
+| Lyrics | Not planned | Text files that act as pages, 16 lines each | They sort, tick and turn like photos |
+| Videos | Not planned | YouTube links, opened in YouTube | Ticked ones are under Listen on stage |
+| Music apps | Not planned | Spotify, Apple Music and YouTube Music links as cards, library only | Never in setlists or on stage, so they have no tick |
+| Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
 
 ## Fixed for good
 
@@ -19,6 +27,9 @@ Agreed with the owner in December 2026 unless marked otherwise.
 
 ## Things worth knowing
 
+- File format 2 came with beta 3. Beta 1 and 2 open such songs for viewing only, so they cannot lose lyrics or links.
+- A music link is saved first and its card is loaded afterwards. Covers are kept in the song's `covers` folder, so they show offline.
+- Link fields switch autocorrect off. It once turned `?i=` into `?I=`, which opened an album in place of the song.
 - After a touch, Android keeps the first arrow or page key for itself. `MainActivity.dispatchKeyEvent` recovers it, or the first pedal press would be lost.
 - When a phone stutters, Android skips finger positions. `readerTouch` therefore also counts the place where the finger lifts, or a quick swipe would be lost.
 - Do Not Disturb uses the app's own rule, so leaving the notes, or a crash, never leaves the phone silent.

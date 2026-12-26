@@ -1,5 +1,11 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.feature.welcome.PermissionsScreen
+import io.github.vidwathnkaranth.songnotes.feature.song.LyricsScreen
+import io.github.vidwathnkaranth.songnotes.core.model.shownWith
+import io.github.vidwathnkaranth.songnotes.core.model.Page
+import io.github.vidwathnkaranth.songnotes.core.design.stageLight
+import androidx.compose.ui.platform.LocalConfiguration
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -79,7 +85,7 @@ import io.github.vidwathnkaranth.songnotes.core.storage.LibraryState
 import io.github.vidwathnkaranth.songnotes.feature.editor.EditorScreen
 import io.github.vidwathnkaranth.songnotes.feature.library.HomeScreen
 import io.github.vidwathnkaranth.songnotes.feature.reader.ReaderScreen
-import io.github.vidwathnkaranth.songnotes.feature.reader.openQuietPermission
+import io.github.vidwathnkaranth.songnotes.core.quiet.openQuietPermission
 import io.github.vidwathnkaranth.songnotes.feature.setlist.PickSongsScreen
 import io.github.vidwathnkaranth.songnotes.feature.setlist.SetlistScreen
 import io.github.vidwathnkaranth.songnotes.feature.settings.LicencesScreen
@@ -99,9 +105,11 @@ sealed interface Route : NavKey {
     @Serializable data object Home : Route
     @Serializable data class SongPage(val id: String) : Route
     @Serializable data class SetlistPage(val id: String) : Route
-    @Serializable data class PickSongs(val setlist: String) : Route
+    @Serializable data class PickSongs(val setlist: String? = null) : Route
     @Serializable data class Import(val song: String? = null) : Route
-    @Serializable data class Reader(val song: String? = null, val setlist: String? = null, val page: String? = null) : Route
+    @Serializable data class Reader(val song: String? = null, val setlist: String? = null, val page: String? = null, val place: Int = 0) : Route
+    /** Lyrics in [file], or new ones, from a website when [web]. */
+    @Serializable data class Lyrics(val song: String, val file: String? = null, val web: Boolean = false) : Route
     @Serializable data class Editor(val song: String, val page: String) : Route
     @Serializable data object Settings : Route
     @Serializable data object Trash : Route
@@ -174,11 +182,11 @@ private fun Root(activity: MainActivity) {
         activity.enableEdgeToEdge(style, style)
     }
     AppTheme(dark) {
-        Box(Modifier.fillMaxSize().background(Ui.c.background)) {
+        Box(Modifier.fillMaxSize().stageLight()) {
             when (val now = state) {
                 LibraryState.Starting -> Unit
                 is LibraryState.NoFolder -> WelcomeScreen(now.lost)
-                is LibraryState.Ready -> Screens(activity, now, stack)
+                is LibraryState.Ready -> if (settings.setupDone) Screens(activity, now, stack) else PermissionsScreen { app.settings.update { it.copy(setupDone = true) } }
             }
             val busy by app.library.busy.collectAsStateWithLifecycle()
             AnimatedVisibility(busy != null, Modifier.align(Alignment.TopCenter).statusBarsPadding(), fadeIn(), fadeOut()) {
@@ -204,11 +212,16 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
     val shared by activity.shared.collectAsStateWithLifecycle()
     LaunchedEffect(shared) { if (shared.isNotEmpty() && stack.last() !is Route.Reader) open(Route.Shared) }
 
+    fun edit(song: Song, page: Page) = open(if (page.isLyrics) Route.Lyrics(song.id, page.file) else Route.Editor(song.id, page.id))
+    val made = rememberSaveable { mutableStateOf<String?>(null) }
+    val expanded = LocalConfiguration.current.screenWidthDp >= Dim.expanded.value
+
     @Composable
     fun Song(song: Song, wide: Boolean, onBack: (() -> Unit)?) = SongScreen(
         song, wide, onBack,
         onRead = { page -> open(Route.Reader(song = song.id, page = page)) },
-        onEditPage = { page -> open(Route.Editor(song.id, page)) },
+        onEditPage = { page -> edit(song, page) },
+        onLyrics = { web -> open(Route.Lyrics(song.id, web = web)) },
         onImport = { app.draft = it; open(Route.Import(song.id)) },
         onDeleted = { onBack?.invoke() },
     )
@@ -216,7 +229,7 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
     @Composable
     fun Setlist(id: String, wide: Boolean, onBack: (() -> Unit)?) = library.setlist(id)?.let { list ->
         SetlistScreen(
-            list, library.songs, wide, onBack, onStart = { open(Route.Reader(setlist = id)) }, onSong = { open(Route.SongPage(it)) },
+            list, library.songs, wide, onBack, onStart = { open(Route.Reader(setlist = id)) }, onSong = { open(Route.Reader(setlist = id, place = it)) },
             onAdd = { open(Route.PickSongs(id)) }, onDeleted = { onBack?.invoke() },
             onCopied = { copy -> if (!wide) { onBack?.invoke(); open(Route.SetlistPage(copy)) } },
         )
@@ -234,7 +247,7 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
             entry<Route.Home> {
                 HomeScreen(
                     library, onSong = { open(Route.SongPage(it)) }, onSetlist = { open(Route.SetlistPage(it)) }, onSettings = { open(Route.Settings) },
-                    onImport = { app.draft = it; open(Route.Import()) },
+                    onImport = { app.draft = it; open(Route.Import()) }, onNewSetlist = { open(Route.PickSongs()) }, made = made,
                     detail = { song, setlist ->
                         if (song != null) library.song(song)?.let { Song(it, true, null) }
                         if (setlist != null) Setlist(setlist, true, null)
@@ -243,7 +256,14 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
             }
             entry<Route.SongPage> { r -> library.song(r.id)?.let { Song(it, false) { back(r) } } ?: Gone { back(r) } }
             entry<Route.SetlistPage> { r -> Setlist(r.id, false) { back(r) } ?: Gone { back(r) } }
-            entry<Route.PickSongs> { r -> library.setlist(r.setlist)?.let { PickSongsScreen(it, library.songs) { back(r) } } ?: Gone { back(r) } }
+            entry<Route.PickSongs> { r ->
+                val list = r.setlist?.let(library::setlist)
+                if (r.setlist != null && list == null) Gone { back(r) } else PickSongsScreen(list, library.songs, { back(r) }) { id ->
+                    back(r)
+                    if (list == null) if (expanded) made.value = id else open(Route.SetlistPage(id))
+                }
+            }
+            entry<Route.Lyrics> { r -> library.song(r.song)?.let { LyricsScreen(it, r.file, r.web) { back(r) } } ?: Gone { back(r) } }
             entry<Route.Import> { r ->
                 ImportScreen(r.song?.let(library::song), onClose = { back(r) }, onSaved = { id ->
                     app.draft = emptyList()
@@ -252,8 +272,13 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
                 })
             }
             entry<Route.Reader> { r ->
-                val songs = if (r.setlist != null) library.setlist(r.setlist)?.data?.songs.orEmpty().mapNotNull(library::song) else listOfNotNull(r.song?.let(library::song))
-                ReaderScreen(songs, r.setlist != null, r.song, r.page, onClose = { back(r) }, onEdit = { song, page -> open(Route.Editor(song.id, page.id)) })
+                val list = r.setlist?.let(library::setlist)
+                // Places of missing songs are skipped, so the place that was tapped is counted without them.
+                val songs = remember(library, r) {
+                    if (r.setlist != null) list?.data?.songs.orEmpty().mapNotNull { id -> library.song(id)?.shownWith(list?.data?.shows?.get(id)) } else listOfNotNull(r.song?.let(library::song))
+                }
+                val start = list?.data?.songs.orEmpty().take(r.place).count { library.song(it) != null }
+                ReaderScreen(songs, r.setlist != null, start, r.page, { back(r) }, onEdit = if (r.setlist == null) ::edit else null)
             }
             entry<Route.Editor> { r ->
                 val song = library.song(r.song)

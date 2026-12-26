@@ -97,7 +97,7 @@ fun SettingsScreen(onBack: () -> Unit, onTrash: () -> Unit, onLicences: () -> Un
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= Dim.medium.value
 
     Screen("Settings", onBack) {
-        Choice("Look", listOf(Look.Dark to "Dark stage", Look.Paper to "Manuscript", Look.Phone to "Follow phone"), s.look) { v -> set { it.copy(look = v) } }
+        Choice("Look", listOf(Look.Dark to "Concert hall", Look.Paper to "Manuscript", Look.Phone to "Follow phone"), s.look) { v -> set { it.copy(look = v) } }
         Choice("Note pages", listOf(false to "Light pages", true to "Dark pages"), s.darkPages) { v -> set { it.copy(darkPages = v) } }
         Choice("Rotation", listOf(Turning.Auto to "Auto", Turning.Portrait to "Portrait", Turning.Landscape to "Landscape"), s.turning) { v -> set { it.copy(turning = v) } }
         Choice("Page turn", listOf(Animation.Curl to "Curl", Animation.Slide to "Slide", Animation.None to "None"), s.animation) { v -> set { it.copy(animation = v) } }
@@ -106,7 +106,7 @@ fun SettingsScreen(onBack: () -> Unit, onTrash: () -> Unit, onLicences: () -> Un
         SwitchRow("Battery saver", "Saves power, animations stay on", s.batterySaver, { v -> set { it.copy(batterySaver = v) } })
 
         Section("On stage")
-        SwitchRow("Do Not Disturb", "While a song or setlist is open", s.quiet, { v -> set { it.copy(quiet = v, quietExplained = true) }; if (v && !allowed) askQuiet() })
+        SwitchRow("Do Not Disturb", "While a song or setlist is open", s.quiet, { v -> set { it.copy(quiet = v) }; if (v && !allowed) askQuiet() })
         if (s.quiet && !allowed) ActionRow("Android’s permission is missing", "Without it, calls and alarms can ring. Tap to allow", askQuiet)
         SwitchRow("Let alarms ring", "Off means every alarm is silent, medicine alarms too", s.allowAlarms, { v -> set { it.copy(allowAlarms = v) } }, s.quiet)
         SwitchRow("Let starred contacts call", "Off means every call is silent", s.allowStarred, { v -> set { it.copy(allowStarred = v) } }, s.quiet)
@@ -234,15 +234,16 @@ fun TrashScreen(onBack: () -> Unit) {
 fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val fonts = remember {
-        listOf("OFL-anek.txt", "OFL-tiro.txt", "OFL-kalam.txt").joinToString("\n\n――――\n\n") { name ->
+        listOf("OFL-playfair.txt", "OFL-figtree.txt", "OFL-kalam.txt", "OFL-noto-music.txt").joinToString("\n\n――――\n\n") { name ->
             context.assets.open("licences/$name").use { it.readBytes().decodeToString() }
         }
     }
     Screen("Licences", onBack) {
         Text(
             "Apache License 2.0: Kotlin and its libraries, AndroidX, Jetpack Compose, Media3 and Reorderable by Calvin Liang.\nhttps://www.apache.org/licenses/LICENSE-2.0\n\n" +
+                "MIT License: jsoup by Jonathan Hedley, which reads lyrics from web pages.\nhttps://jsoup.org/license\n\n" +
                 "Scan page uses Google’s ML Kit document scanner under the ML Kit terms.\n\n" +
-                "Fonts under the SIL Open Font License: Anek Kannada, Tiro Kannada and Kalam.",
+                "Fonts under the SIL Open Font License: Playfair Display, Figtree and Kalam. The treble clef comes from Noto Music.",
             Modifier.padding(vertical = Dim.l), color = Ui.c.text, style = Type.body,
         )
         Text(fonts, color = Ui.c.muted, style = Type.small)

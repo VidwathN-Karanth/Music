@@ -167,7 +167,7 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
                 when {
                     p.id == page.id -> p.copy(edit = clean)
                     // Copies contrast only. Crop, rotation and brush strokes belong to one page.
-                    useOnAll -> (p.edit ?: Edit()).copy(mode = edit.mode, black = edit.black, white = edit.white).let { e -> p.copy(edit = e.takeIf { !it.isNothing }) }
+                    useOnAll && !p.isLyrics -> (p.edit ?: Edit()).copy(mode = edit.mode, black = edit.black, white = edit.white).let { e -> p.copy(edit = e.takeIf { !it.isNothing }) }
                     else -> p
                 }
             })

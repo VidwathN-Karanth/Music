@@ -1,5 +1,11 @@
 package io.github.vidwathnkaranth.songnotes.feature.reader
 
+import io.github.vidwathnkaranth.songnotes.core.quiet.openLink
+import io.github.vidwathnkaranth.songnotes.core.design.CoverInk
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
@@ -117,11 +123,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private enum class Panel { Brightness, Turning, Rotation, Songs }
+private enum class Panel { Brightness, Listen, Turning, Rotation, Songs }
 
-/** The full-screen notes. [songs] is one song, or a whole setlist in concert order. */
+/** The full-screen notes. [songs] is one song, or a whole setlist in concert order. Notes opened from a setlist have no [onEdit]. */
 @Composable
-fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, startPage: String?, onClose: () -> Unit, onEdit: (Song, Page) -> Unit) {
+fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPage: String?, onClose: () -> Unit, onEdit: ((Song, Page) -> Unit)?) {
     val app = LocalApp.current
     val activity = LocalActivity.current as MainActivity
     val view = LocalView.current
@@ -136,19 +142,19 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
     val sheets = remember(songs, twoPages) { sheetsOf(songs, twoPages) }
 
     // The place is remembered by page, so reordering, editing or turning the screen never moves it.
-    var placeId by rememberSaveable {
-        mutableStateOf(startPage ?: songs.find { it.id == startSong }?.pages?.firstOrNull()?.id ?: "")
-    }
-    val book = remember { Book(scope, sheets.indexOfPage(placeId)) }
+    // The song's number comes with it, because a setlist may play the same song twice.
+    var placeId by rememberSaveable { mutableStateOf(startPage ?: songs.getOrNull(startSong)?.pages?.firstOrNull()?.id ?: "") }
+    var placeSong by rememberSaveable { mutableIntStateOf(startSong) }
+    val book = remember { Book(scope, sheets.indexOfPage(placeSong, placeId)) }
     book.count = sheets.size
     book.halfSteps = settings.halfPage
     book.animated = settings.animation != Animation.None && !systemStill
-    remember(sheets) { book.jump(sheets.indexOfPage(placeId)) }
+    remember(sheets) { book.jump(sheets.indexOfPage(placeSong, placeId)) }
 
     val zoom = remember { Zoom() }
     val sheetIndex = book.sheet.coerceIn(0, max(0, sheets.lastIndex))
     val sheet = sheets.getOrNull(sheetIndex)
-    LaunchedEffect(sheet) { sheet?.let { placeId = it.pages.first().id }; zoom.reset() }
+    LaunchedEffect(sheet) { sheet?.let { placeId = it.pages.first().id; placeSong = it.songIndex }; zoom.reset() }
 
     var locked by rememberSaveable { mutableStateOf(isSetlist && settings.lockSetlists) }
     var controls by rememberSaveable { mutableStateOf(false) }
@@ -308,10 +314,6 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
         turn(1)
     }
 
-    // ---- first time ----
-
-    if (settings.quiet && !settings.quietExplained && !app.quiet.allowed) QuietIntro(app)
-
     // ---- the screen ----
 
     val rules by rememberUpdatedState(
@@ -371,19 +373,20 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
                 title = sheet?.song?.title.orEmpty(), detail = "Page $number of $total" + if (silent) ", silent" else "", silent = silent,
                 song = sheet?.song, playing = playing, recording = recording, brightnessOpen = panel == Panel.Brightness,
                 onClose = onClose, onBrightness = { panel = if (panel == Panel.Brightness) null else Panel.Brightness },
-                onSongs = if (isSetlist) ({ panel = if (panel == Panel.Songs) null else Panel.Songs }) else null,
+                onListen = { panel = if (panel == Panel.Listen) null else Panel.Listen },
             )
         }
         AnimatedVisibility(controls && !locked, Modifier.align(Alignment.BottomCenter), fadeIn(quick), fadeOut(quick)) {
             Row(Modifier.fillMaxWidth().background(Stage.background).padding(horizontal = Dim.s, vertical = Dim.s), Arrangement.SpaceEvenly) {
+                if (isSetlist) Tool("Setlist", Icons.Setlists) { panel = if (panel == Panel.Songs) null else Panel.Songs }
                 Tool("Stage lock", Icons.Lock) { locked = true; controls = false; panel = null; zoom.reset() }
                 Tool("Turning", Icons.Turning) { panel = if (panel == Panel.Turning) null else Panel.Turning }
                 Tool("Rotation", Icons.Rotation) { panel = if (panel == Panel.Rotation) null else Panel.Rotation }
-                Tool("Edit page", Icons.Edit) { sheet?.let { onEdit(it.song, it.pages.first()) } }
+                if (onEdit != null && sheet != null) Tool(if (sheet.pages.first().isLyrics) "Edit lyrics" else "Edit page", Icons.Edit) { onEdit(sheet.song, sheet.pages.first()) }
             }
         }
         val size2 = tween<androidx.compose.ui.unit.IntSize>(if (systemStill) 0 else Motion.QUICK)
-        val fromTop = panel == Panel.Brightness || panel == Panel.Songs
+        val fromTop = panel == Panel.Brightness || panel == Panel.Listen
         listOf(true, false).forEach { top ->
             AnimatedVisibility(
                 controls && !locked && panel != null && fromTop == top,
@@ -404,9 +407,10 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
                     when (shown.value) {
                         Panel.Brightness -> BrightnessPanel(
                             settings,
-                            onClean = sheet?.takeIf { s -> s.pages[0].pdfPage == null && (s.pages[0].edit?.mode ?: CleanMode.original) == CleanMode.original }
-                                ?.let { s -> { onEdit(s.song, s.pages[0]) } },
+                            onClean = sheet?.takeIf { s -> onEdit != null && s.pages[0].pdfPage == null && (s.pages[0].edit?.mode ?: CleanMode.original) == CleanMode.original }
+                                ?.let { s -> { onEdit?.invoke(s.song, s.pages[0]) } },
                         )
+                        Panel.Listen -> ListenPanel(sheet?.song, playing)
                         Panel.Turning -> TurningPanel(settings, sheet?.song, tablet)
                         Panel.Rotation -> RotationPanel(sheet?.song)
                         Panel.Songs -> SongsPanel(songs, sheet?.songIndex) { i -> sheets.indexOfFirst { it.songIndex == i }.takeIf { it >= 0 }?.let(book::jump); panel = null }
@@ -418,7 +422,9 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: String?, star
     }
 }
 
-private fun List<Sheet>.indexOfPage(id: String) = indexOfFirst { s -> s.pages.any { it.id == id } }.coerceAtLeast(0)
+/** The page itself, or else the nearest place that still exists. */
+private fun List<Sheet>.indexOfPage(song: Int, id: String) =
+    listOf(indexOfFirst { s -> s.songIndex == song && s.pages.any { it.id == id } }, indexOfFirst { it.songIndex >= song }).firstOrNull { it >= 0 } ?: 0
 
 private fun Activity.setWindow(change: WindowManager.LayoutParams.() -> Unit) {
     window.attributes = window.attributes.apply(change)
@@ -427,7 +433,7 @@ private fun Activity.setWindow(change: WindowManager.LayoutParams.() -> Unit) {
 @Composable
 private fun TopBar(
     title: String, detail: String, silent: Boolean, song: Song?, playing: NowPlaying?, recording: NowRecording?,
-    brightnessOpen: Boolean, onClose: () -> Unit, onBrightness: () -> Unit, onSongs: (() -> Unit)?,
+    brightnessOpen: Boolean, onClose: () -> Unit, onBrightness: () -> Unit, onListen: () -> Unit,
 ) {
     val app = LocalApp.current
     Row(
@@ -447,23 +453,49 @@ private fun TopBar(
             LaunchedEffect(recording) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
             Pill("Stop recording", { app.sound.stopRecording() }) { RecordDot(Stage.record); Text(clock(now - recording.startedAt), color = Stage.text, style = Type.small) }
         } else {
-            val track = playing?.takeIf { it.songId == song?.id }?.track ?: song?.audio?.firstOrNull()
-            if (song != null && track != null) {
-                val on = playing?.playing == true && playing.track.id == track.id
-                Pill((if (on) "Pause " else "Play ") + track.label, { app.sound.toggle(song, track) }) {
-                    Icon(if (on) Icons.Pause else Icons.Play, null, Modifier.size(Dim.iconSmall), Stage.text)
-                    Text(track.label.substringBefore(' ').take(10), color = Stage.text, style = Type.small, maxLines = 1)
-                }
+            // While something plays, one tap stops it. Otherwise the pill opens the list.
+            val on = playing?.takeIf { it.playing && it.songId == song?.id }?.track
+            if (song != null && on != null) Pill("Pause ${on.label}", { app.sound.toggle(song, on) }, Stage.accent) {
+                Icon(Icons.Pause, null, Modifier.size(Dim.iconSmall), Stage.onAccent)
+                Text("Pause", color = Stage.onAccent, style = Type.segment)
+            } else if (song != null && (song.audio.isNotEmpty() || song.videos.isNotEmpty())) Pill("Recordings and videos", onListen, Stage.accent) {
+                Icon(Icons.Play, null, Modifier.size(Dim.iconSmall), Stage.onAccent)
+                Text("Listen", color = Stage.onAccent, style = Type.segment)
             }
         }
-        if (onSongs != null) IconBtn(Icons.Setlists, "Songs in this setlist", onSongs, tint = Stage.text)
         IconBtn(Icons.Sun, "Brightness", onBrightness, tint = if (brightnessOpen) Stage.onAccent else Stage.text, fill = if (brightnessOpen) Stage.accent else Stage.background)
     }
 }
 
+/** The recordings and videos of this song that may be heard here. */
 @Composable
-private fun Pill(label: String, onClick: () -> Unit, content: @Composable () -> Unit) = Row(
-    Modifier.heightIn(min = Dim.touch).clip(Shapes.pill).background(Stage.panel).clickable(role = Role.Button, onClick = onClick)
+private fun ListenPanel(song: Song?, playing: NowPlaying?) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    @Composable
+    fun Line(name: String, detail: String, icon: ImageVector, fill: Color, ink: Color, onClick: () -> Unit) = Row(
+        Modifier.fillMaxWidth().heightIn(min = Dim.row).clickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(Dim.l), Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(Dim.buttonSmall).background(fill, CircleShape), Alignment.Center) { Icon(icon, null, Modifier.size(Dim.iconSmall), ink) }
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Stage.text, style = Type.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = Stage.muted, style = Type.small)
+        }
+    }
+    LazyColumn(Modifier.heightIn(max = Dim.welcomeArt)) {
+        items(song?.audio.orEmpty(), { it.id }) { track ->
+            val on = playing?.playing == true && playing.track.id == track.id
+            Line(track.label, if (on) "Playing" else if (track.durationMs > 0) clock(track.durationMs) else "Recording", if (on) Icons.Pause else Icons.Play, Stage.accent, Stage.onAccent) { app.sound.toggle(song!!, track) }
+        }
+        items(song?.videos.orEmpty(), { it.id }) { video ->
+            Line(video.label, "Opens in YouTube", Icons.Play, Stage.redPen, CoverInk.cream) { openLink(context, video.url) }
+        }
+    }
+}
+
+@Composable
+private fun Pill(label: String, onClick: () -> Unit, fill: Color = Stage.panel, content: @Composable () -> Unit) = Row(
+    Modifier.heightIn(min = Dim.touch).clip(Shapes.pill).background(fill).clickable(role = Role.Button, onClick = onClick)
         .clearAndSetSemantics { contentDescription = label; onClick { onClick(); true } }.padding(horizontal = Dim.m),
     Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
 ) { content() }
