@@ -108,10 +108,10 @@ fun Tick(on: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modi
 
 @Composable
 fun TickMark(on: Boolean) = Box(
-    Modifier.size(Dim.tick).background(if (on) Ui.c.accent else if (Ui.c.dark) Stage.veil else Ui.c.card, CircleShape)
-        .border(Dim.stroke, if (on) Ui.c.accent else if (Ui.c.dark) CoverInk.cream else Ui.c.muted, CircleShape),
+    Modifier.size(Dim.tick).background(if (on) Ui.c.accent else if (Ui.c.dark) Stage.veil else Ui.c.card, Shapes.sheet)
+        .border(Dim.stroke, if (on) Ui.c.accent else if (Ui.c.dark) CoverInk.cream else Ui.c.muted, Shapes.sheet),
     Alignment.Center,
-) { if (on) Icon(Icons.Check, null, Modifier.size(Dim.l), Ui.c.onAccent) }
+) { if (on) Icon(Icons.Check, null, Modifier.size(Dim.dot), Ui.c.onAccent) }
 
 /** An icon in a soft gold circle. */
 @Composable

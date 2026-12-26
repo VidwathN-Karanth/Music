@@ -41,6 +41,8 @@ data class Settings(
     val allowAlarms: Boolean = false,
     val allowStarred: Boolean = false,
     val lockSetlists: Boolean = true,
+    /** Zoom with two fingers or a double tap while Stage lock is on. */
+    val lockedZoom: Boolean = true,
     val lockGapSeconds: Float = .6f,
     val keepScreenOn: Boolean = true,
 

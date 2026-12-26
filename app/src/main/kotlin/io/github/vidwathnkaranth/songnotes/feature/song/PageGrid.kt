@@ -1,6 +1,13 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
-import io.github.vidwathnkaranth.songnotes.core.design.Tick
+import io.github.vidwathnkaranth.songnotes.core.design.TickMark
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.alpha
@@ -50,22 +57,33 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> =
 /**
  * One page that can be dragged to a new place. Hold the picture, or drag the handle.
  * Tapping the handle opens the same moves as buttons, for TalkBack and unsteady hands.
+ * With [onShown], holding also calls [onHold]. While [choosing], a small box sits in the corner and a tap on the page ticks it.
  */
 @Composable
 fun LazyGridItemScope.PageCell(
     state: ReorderableLazyGridState, id: String, number: Int, count: Int, height: Dp, uri: Uri, pdfPage: Int?, edit: Edit?,
     note: String?, menu: List<MenuItem>, onOpen: (() -> Unit)?, onMove: (Int) -> Unit, onDropped: () -> Unit,
-    name: String = "Page $number", shown: Boolean = true, onShown: ((Boolean) -> Unit)? = null,
+    name: String = "Page $number", shown: Boolean = true, onShown: ((Boolean) -> Unit)? = null, choosing: Boolean = false, onHold: () -> Unit = {},
 ) {
     ReorderableItem(state, id) { dragging ->
         Column(Modifier.scale(if (dragging) 1.04f else 1f)) {
-            val open = if (onOpen != null) Modifier.clickable(onClickLabel = "Open notes here", role = Role.Button, onClick = onOpen) else Modifier
+            val ticking = choosing && onShown != null
+            val open = if (ticking) Modifier.toggleable(shown, role = Role.Checkbox, onValueChange = onShown)
+            else if (onOpen != null) Modifier.clickable(onClickLabel = "Open notes here", role = Role.Button, onClick = onOpen) else Modifier
             Box {
-                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).alpha(if (shown) 1f else .45f).longPressDraggableHandle(onDragStopped = onDropped).then(open).clearAndSetSemantics {
+                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).alpha(if (shown) 1f else .45f).longPressDraggableHandle(onDragStarted = { onHold() }, onDragStopped = onDropped).then(open).clearAndSetSemantics {
                     contentDescription = name
-                    if (onOpen != null) onClick("Open notes here") { onOpen(); true }
+                    if (onShown != null) stateDescription = if (shown) "Shows in setlists" else "Not in setlists"
+                    if (ticking) {
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(shown)
+                        onClick { onShown(!shown); true }
+                    } else {
+                        if (onOpen != null) onClick("Open notes here") { onOpen(); true }
+                        if (onShown != null) onLongClick("Choose what shows in setlists") { onHold(); true }
+                    }
                 })
-                if (onShown != null) Tick(shown, "$name shows in setlists", onShown, Modifier.align(Alignment.TopEnd))
+                if (ticking) Box(Modifier.align(Alignment.TopEnd).padding(Dim.xs)) { TickMark(shown) }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

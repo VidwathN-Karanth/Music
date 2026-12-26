@@ -149,7 +149,7 @@ object Dim {
     val titleDrop = 160.dp
     val none = 0.dp
     val staffHead = 88.dp
-    val tick = 24.dp
+    val tick = 20.dp
     val noteWide = 38.dp
     val noteTall = 30.dp
     val pageCard = 158.dp

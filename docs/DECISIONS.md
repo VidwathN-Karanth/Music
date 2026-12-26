@@ -19,6 +19,9 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Videos | Not planned | YouTube links, opened in YouTube | Ticked ones are under Listen on stage |
 | Music apps | Not planned | Spotify, Apple Music and YouTube Music links as cards, library only | Never in setlists or on stage, so they have no tick |
 | Listen tab | Add buttons beside each list | All add buttons at the top, one "Add link" for every service | Below the lists the owner could not find them. Differs from `design/concert-hall/04` |
+| Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice. Recordings and videos keep theirs in view |
+| Stage lock | Only page turns | Zoom works too, with a switch in Settings, on by default | Owner's choice. Menus stay locked either way |
+| Reader bars in landscape | Same as portrait | Slim, icon beside its name, on phones | Leaves the height to the notes |
 | Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
 
 ## Fixed for good

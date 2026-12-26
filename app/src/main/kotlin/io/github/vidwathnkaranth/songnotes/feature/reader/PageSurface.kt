@@ -200,7 +200,7 @@ private fun pathOf(points: List<Offset>) = Path().apply {
 
 /** What the reader allows right now. Read at the start of each touch. */
 class TouchRules(
-    val locked: Boolean, val swipe: Boolean, val edgeTaps: Boolean,
+    val locked: Boolean, val zoom: Boolean, val swipe: Boolean, val edgeTaps: Boolean,
     val mayTurn: () -> Boolean, val turned: () -> Unit, val turn: (dir: Int) -> Unit,
     val touched: () -> Unit, val centreTap: () -> Unit, val doubleTap: (Offset) -> Unit,
 )
@@ -220,7 +220,7 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
         val event = awaitPointerEvent()
         val fingers = event.changes.count { it.pressed }
         val main = event.changes.find { it.id == down.id }
-        if (fingers >= 2 && !r.locked && dir == 0) {
+        if (fingers >= 2 && r.zoom && dir == 0) {
             pinched = true
             zoom.change(event.calculateZoom(), event.calculatePan(), event.calculateCentroid(), area)
             event.changes.forEach { it.consume() }
@@ -247,7 +247,7 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
             book.lift = (.10f + abs(dy) / area.height).coerceAtMost(.5f)
             book.drag(dir, -dir * dx / span)
             main.consume()
-        } else if (moved && zoom.on && !r.locked) {
+        } else if (moved && zoom.on && r.zoom) {
             zoom.change(1f, main.positionChange(), Offset.Zero, area)
             main.consume()
         }
@@ -266,10 +266,10 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
             when {
                 r.edgeTaps && x > 1 - EDGE -> r.turn(1)
                 r.edgeTaps && x < EDGE -> r.turn(-1)
-                r.locked -> Unit
+                r.locked && !r.zoom -> Unit
                 else -> {
                     val again = withTimeoutOrNull(DOUBLE_TAP_MS) { awaitFirstDown() }
-                    if (again == null) r.centreTap() else {
+                    if (again == null) { if (!r.locked) r.centreTap() } else {
                         do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
                         r.doubleTap(down.position)
                     }

@@ -111,6 +111,7 @@ fun SettingsScreen(onBack: () -> Unit, onTrash: () -> Unit, onLicences: () -> Un
         SwitchRow("Let alarms ring", "Off means every alarm is silent, medicine alarms too", s.allowAlarms, { v -> set { it.copy(allowAlarms = v) } }, s.quiet)
         SwitchRow("Let starred contacts call", "Off means every call is silent", s.allowStarred, { v -> set { it.copy(allowStarred = v) } }, s.quiet)
         SwitchRow("Stage lock", "Starts when a setlist opens", s.lockSetlists, { v -> set { it.copy(lockSetlists = v) } })
+        SwitchRow("Zoom while locked", "Pinch or double tap, even with Stage lock on", s.lockedZoom, { v -> set { it.copy(lockedZoom = v) } })
         var gap by remember(s.lockGapSeconds) { mutableFloatStateOf(s.lockGapSeconds) }
         Column(Modifier.fillMaxWidth().underline().padding(vertical = Dim.s)) {
             Text("Shortest time between turns", color = Ui.c.text, style = Type.row)

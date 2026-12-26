@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -138,6 +139,10 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     val scope = rememberCoroutineScope()
 
     var size by remember { mutableStateOf(IntSize.Zero) }
+    // A phone held wide has little height, so the bars get slim and leave it to the notes.
+    val slim = size.width > size.height && with(LocalDensity.current) { size.height.toDp() } < Dim.medium
+    val barHeight = if (slim) Dim.touch else Dim.readerBar
+    val toolsHeight = if (slim) Dim.touch else Dim.readerTools
     val twoPages = settings.twoPages && size.width > size.height
     val sheets = remember(songs, twoPages) { sheetsOf(songs, twoPages) }
 
@@ -318,7 +323,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
 
     val rules by rememberUpdatedState(
         TouchRules(
-            locked, settings.swipe, settings.edgeTaps, mayTurn = ::mayTurn,
+            locked, !locked || settings.lockedZoom, settings.swipe, settings.edgeTaps, mayTurn = ::mayTurn,
             turned = { guard.turned(SystemClock.uptimeMillis()); panel = null }, turn = ::turn,
             touched = { if (settings.timer && !controls) timerPaused = true },
             centreTap = { if (panel != null) panel = null else controls = !controls },
@@ -360,7 +365,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
         if (settings.timer && timerPaused) {
             Text(
                 "Timer paused. Tap to go on",
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls || locked) Dim.readerTools + Dim.s else Dim.huge).clip(Shapes.pill)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls || locked) toolsHeight + Dim.s else Dim.huge).clip(Shapes.pill)
                     .background(Stage.panel).clickable(role = Role.Button) { timerPaused = false }.padding(horizontal = Dim.l, vertical = Dim.m),
                 color = Stage.text, style = Type.small,
             )
@@ -370,6 +375,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
         val quick = tween<Float>(if (systemStill) 0 else Motion.QUICK)
         AnimatedVisibility(controls && !locked, Modifier.align(Alignment.TopCenter), fadeIn(quick), fadeOut(quick)) {
             TopBar(
+                slim,
                 title = sheet?.song?.title.orEmpty(), detail = "Page $number of $total" + if (silent) ", silent" else "", silent = silent,
                 song = sheet?.song, playing = playing, recording = recording, brightnessOpen = panel == Panel.Brightness,
                 onClose = onClose, onBrightness = { panel = if (panel == Panel.Brightness) null else Panel.Brightness },
@@ -377,12 +383,12 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
             )
         }
         AnimatedVisibility(controls && !locked, Modifier.align(Alignment.BottomCenter), fadeIn(quick), fadeOut(quick)) {
-            Row(Modifier.fillMaxWidth().background(Stage.background).padding(horizontal = Dim.s, vertical = Dim.s), Arrangement.SpaceEvenly) {
-                if (isSetlist) Tool("Setlist", Icons.Setlists) { panel = if (panel == Panel.Songs) null else Panel.Songs }
-                Tool("Stage lock", Icons.Lock) { locked = true; controls = false; panel = null; zoom.reset() }
-                Tool("Turning", Icons.Turning) { panel = if (panel == Panel.Turning) null else Panel.Turning }
-                Tool("Rotation", Icons.Rotation) { panel = if (panel == Panel.Rotation) null else Panel.Rotation }
-                if (onEdit != null && sheet != null) Tool(if (sheet.pages.first().isLyrics) "Edit lyrics" else "Edit page", Icons.Edit) { onEdit(sheet.song, sheet.pages.first()) }
+            Row(Modifier.fillMaxWidth().background(Stage.background).padding(horizontal = Dim.s, vertical = if (slim) Dim.none else Dim.s), Arrangement.SpaceEvenly) {
+                if (isSetlist) Tool(slim, "Setlist", Icons.Setlists) { panel = if (panel == Panel.Songs) null else Panel.Songs }
+                Tool(slim, "Stage lock", Icons.Lock) { locked = true; controls = false; panel = null; if (!settings.lockedZoom) zoom.reset() }
+                Tool(slim, "Turning", Icons.Turning) { panel = if (panel == Panel.Turning) null else Panel.Turning }
+                Tool(slim, "Rotation", Icons.Rotation) { panel = if (panel == Panel.Rotation) null else Panel.Rotation }
+                if (onEdit != null && sheet != null) Tool(slim, if (sheet.pages.first().isLyrics) "Edit lyrics" else "Edit page", Icons.Edit) { onEdit(sheet.song, sheet.pages.first()) }
             }
         }
         val size2 = tween<androidx.compose.ui.unit.IntSize>(if (systemStill) 0 else Motion.QUICK)
@@ -392,7 +398,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
                 controls && !locked && panel != null && fromTop == top,
                 Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
                     .windowInsetsPadding(if (top) WindowInsets.displayCutout else WindowInsets(0, 0, 0, 0))
-                    .padding(top = if (top) Dim.readerBar + Dim.s else Dim.xs, bottom = if (top) Dim.xs else Dim.readerTools + Dim.s),
+                    .padding(top = if (top) barHeight + Dim.s else Dim.xs, bottom = if (top) Dim.xs else toolsHeight + Dim.s),
                 fadeIn(quick) + expandVertically(size2, if (top) Alignment.Top else Alignment.Bottom),
                 fadeOut(quick) + shrinkVertically(size2, if (top) Alignment.Top else Alignment.Bottom),
             ) {
@@ -432,22 +438,24 @@ private fun Activity.setWindow(change: WindowManager.LayoutParams.() -> Unit) {
 
 @Composable
 private fun TopBar(
-    title: String, detail: String, silent: Boolean, song: Song?, playing: NowPlaying?, recording: NowRecording?,
+    slim: Boolean, title: String, detail: String, silent: Boolean, song: Song?, playing: NowPlaying?, recording: NowRecording?,
     brightnessOpen: Boolean, onClose: () -> Unit, onBrightness: () -> Unit, onListen: () -> Unit,
 ) {
     val app = LocalApp.current
     Row(
-        Modifier.fillMaxWidth().background(Stage.background).windowInsetsPadding(WindowInsets.displayCutout).heightIn(min = Dim.readerBar).padding(horizontal = Dim.s),
+        Modifier.fillMaxWidth().background(Stage.background).windowInsetsPadding(WindowInsets.displayCutout).heightIn(min = if (slim) Dim.touch else Dim.readerBar).padding(horizontal = Dim.s),
         Arrangement.spacedBy(Dim.xs), Alignment.CenterVertically,
     ) {
         IconBtn(Icons.Back, "Close notes", onClose, tint = Stage.text)
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Stage.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val name = @Composable { modifier: Modifier -> Text(title, modifier, color = Stage.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        val place = @Composable {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
                 if (silent) Icon(Icons.Moon, null, Modifier.size(Dim.l), Stage.muted)
                 Text(detail, color = Stage.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (slim) Row(Modifier.weight(1f), Arrangement.spacedBy(Dim.l), Alignment.CenterVertically) { name(Modifier.weight(1f, fill = false)); place() }
+        else Column(Modifier.weight(1f)) { name(Modifier); place() }
         if (recording != null) {
             var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
             LaunchedEffect(recording) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
@@ -501,12 +509,15 @@ private fun Pill(label: String, onClick: () -> Unit, fill: Color = Stage.panel, 
 ) { content() }
 
 @Composable
-private fun Tool(label: String, icon: ImageVector, onClick: () -> Unit) = Column(
-    Modifier.heightIn(min = Dim.brightness).clip(Shapes.field).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dim.s, vertical = Dim.m),
-    Arrangement.spacedBy(Dim.xs), Alignment.CenterHorizontally,
-) {
-    Icon(icon, null, Modifier.size(Dim.icon), Stage.text)
-    Text(label, color = Stage.text, style = Type.small, textAlign = TextAlign.Center)
+private fun Tool(slim: Boolean, label: String, icon: ImageVector, onClick: () -> Unit) {
+    val press = Modifier.clip(Shapes.field).clickable(role = Role.Button, onClick = onClick)
+    if (slim) Row(press.heightIn(min = Dim.touch).padding(horizontal = Dim.m), Arrangement.spacedBy(Dim.s), Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(Dim.iconSmall), Stage.text)
+        Text(label, color = Stage.text, style = Type.small)
+    } else Column(press.heightIn(min = Dim.brightness).padding(horizontal = Dim.s, vertical = Dim.m), Arrangement.spacedBy(Dim.xs), Alignment.CenterHorizontally) {
+        Icon(icon, null, Modifier.size(Dim.icon), Stage.text)
+        Text(label, color = Stage.text, style = Type.small, textAlign = TextAlign.Center)
+    }
 }
 
 /** Hold for one second to unlock. Everything else on the screen only turns pages. */

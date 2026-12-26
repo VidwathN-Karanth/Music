@@ -1,5 +1,8 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import io.github.vidwathnkaranth.songnotes.core.storage.newId
 import io.github.vidwathnkaranth.songnotes.core.quiet.openLink
 import io.github.vidwathnkaranth.songnotes.core.model.youtubeLink
@@ -30,7 +33,9 @@ import androidx.compose.foundation.background
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material3.TextButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +128,10 @@ fun SongScreen(
     val context = LocalContext.current
     LaunchedEffect(song.id) { app.sound.openedSong(song.id) }
     var recordings by rememberSaveable(song.id) { mutableStateOf(false) }
+    // Holding a page brings up the boxes that say what setlists show.
+    var choosing by rememberSaveable(song.id) { mutableStateOf(false) }
+    BackHandler(choosing) { choosing = false }
+    fun open(listen: Boolean) { if (listen != recordings) { recordings = listen; choosing = false } }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Page?>(null) }
@@ -185,13 +194,21 @@ fun SongScreen(
     val edge = if (wide) Dim.xxl else Dim.gutter
     val menu = listOf(MenuItem("Title and tags") { editing = true }, MenuItem("Delete song") { deleting = true })
     val locked = song.readOnly
+    // Right to left opens Listen, left to right goes back to Notes. A page being dragged keeps the finger to itself.
+    val swipe = if (wide) Modifier else Modifier.pointerInput(song.id) {
+        var moved = 0f
+        detectHorizontalDragGestures(onDragStart = { moved = 0f }) { _, by ->
+            moved += by
+            if (abs(moved) > Dim.touch.toPx()) open(listen = moved < 0)
+        }
+    }
 
     // The dark cover reaches up behind the clock. Dark clock digits could not be read on it, so in the light look it starts lower.
     val behindClock = !wide && Ui.c.dark
     Box {
         Column(Modifier.fillMaxSize().then(if (wide || behindClock) Modifier else Modifier.statusBarsPadding()).navigationBarsPadding()) {
             LazyVerticalGrid(
-                GridCells.Fixed(columns), Modifier.weight(1f), grid,
+                GridCells.Fixed(columns), Modifier.weight(1f).then(swipe), grid,
                 PaddingValues(edge, if (wide) Dim.xl else Dim.none, edge, Dim.xl),
                 horizontalArrangement = Arrangement.spacedBy(if (wide) Dim.l else Dim.dot), verticalArrangement = Arrangement.spacedBy(Dim.s),
             ) {
@@ -216,9 +233,15 @@ fun SongScreen(
                         }
                         if (song.data.tags.isNotEmpty()) Tags(song.data.tags, Modifier.padding(top = Dim.s))
                         if (locked) Text("Made with a newer version of the app, so it can only be viewed.", Modifier.padding(top = Dim.s), color = Ui.c.accent, style = Type.small)
-                        if (!wide) Tabs(listOf(false to "Notes", true to "Listen"), recordings, { recordings = it }, Modifier.padding(top = Dim.m))
+                        if (!wide) Tabs(listOf(false to "Notes", true to "Listen"), recordings, ::open, Modifier.padding(top = Dim.m))
                         if (wide) Heading("Notes")
-                        if ((wide || !recordings) && pages.isNotEmpty()) Text("Ticked parts show in setlists. Hold and drag to reorder.", Modifier.padding(vertical = Dim.m), color = Ui.c.muted, style = Type.small)
+                        if ((wide || !recordings) && pages.isNotEmpty()) {
+                            // The same height with and without the button, or the page would slip away under the finger that holds it.
+                            Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (choosing) "Tick what shows in setlists." else "Hold a page to choose what shows in setlists.", Modifier.weight(1f), color = Ui.c.muted, style = Type.small)
+                                if (choosing) TextButton({ choosing = false }) { Text("Done", color = Ui.c.accent, style = Type.button) }
+                            }
+                        }
                     }
                 }
                 if (wide || !recordings) {
@@ -230,7 +253,7 @@ fun SongScreen(
                                 MenuItem(if (page.isLyrics) "Remove lyrics" else "Remove page") { removing = page },
                             ),
                             onOpen = { onRead(page.id) }, onMove = { by -> savePages(pages.moved(i, i + by)) }, onDropped = { savePages(pages) },
-                            name = names[page.id].orEmpty(), shown = page.id !in song.data.hidden, onShown = { show(page.id, it) },
+                            name = names[page.id].orEmpty(), shown = page.id !in song.data.hidden, onShown = { show(page.id, it) }, choosing = choosing, onHold = { choosing = true },
                         )
                     }
                     item(contentType = "add") { AddCell("Add page\nor lyrics", pageHeight, sources) }
@@ -251,7 +274,7 @@ fun SongScreen(
                             Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = if (wide) TextAlign.End else TextAlign.Center)
                         }
                     }
-                    if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play, and keep going when you open the notes.", wide) }
+                    if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Ticked ones show in setlists.", wide) }
                     itemsIndexed(tracks, { _, t -> t.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "track" }) { i, track ->
                         ReorderableItem(drag, track.id) {
                             TrackRow(
@@ -261,7 +284,7 @@ fun SongScreen(
                             )
                         }
                     }
-                    if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", null, wide) }
+                    if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Ticked ones show in setlists.", wide) }
                     itemsIndexed(videos, { _, v -> v.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "video" }) { i, video ->
                         ReorderableItem(drag, video.id) {
                             Row(
@@ -404,9 +427,9 @@ private fun AddButton(text: String, icon: ImageVector, modifier: Modifier, small
     LineButton(text, onClick, modifier, small, leading = { Icon(icon, null, Modifier.size(Dim.iconSmall), Ui.c.text) })
 
 @Composable
-private fun ListHead(title: String, note: String?, wide: Boolean) = Column {
+private fun ListHead(title: String, note: String, wide: Boolean) = Column {
     if (wide) Heading(title) else Section(title)
-    if (note != null) Text(note, color = Ui.c.muted, style = Type.small)
+    Text(note, color = Ui.c.muted, style = Type.small)
 }
 
 @Composable
