@@ -17,6 +17,8 @@ import io.github.vidwathnkaranth.songnotes.core.design.Section
 import io.github.vidwathnkaranth.songnotes.core.design.CoverInk
 import io.github.vidwathnkaranth.songnotes.core.design.Cover
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Brush
@@ -129,7 +131,6 @@ fun SongScreen(
     // The link being added or renamed. A new one has no address yet.
     var linking by remember { mutableStateOf<Video?>(null) }
     var unlinking by remember { mutableStateOf<Video?>(null) }
-    var addingMusic by rememberSaveable { mutableStateOf(false) }
 
     // Dragging changes these copies; letting go saves them.
     var pages by remember(song.pages) { mutableStateOf(song.pages) }
@@ -235,14 +236,22 @@ fun SongScreen(
                     item(contentType = "add") { AddCell("Add page\nor lyrics", pageHeight, sources) }
                 }
                 if (wide || recordings) {
-                    if (!wide) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { Section("Recordings") }
-                    if (wide) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dim.m)) {
-                            Box(Modifier.weight(1f)) { Heading("Recordings") }
-                            RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, Modifier, true, ::record)
-                            AddFile(Modifier, true) { addAudio.launch(arrayOf("audio/*")) }
+                    // Every way to add something comes first. Below the lists nobody would find it.
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "adds") {
+                        val addLink = { linking = Video(newId(), "", "") }
+                        Column(Modifier.padding(top = Dim.l), Arrangement.spacedBy(Dim.m)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalAlignment = Alignment.CenterVertically) {
+                                if (wide) Box(Modifier.weight(1f)) { Heading("Listen") }
+                                val each = if (wide) Modifier else Modifier.weight(1f)
+                                RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, each, wide, ::record)
+                                AddButton("Add file", Icons.Add, each, wide) { addAudio.launch(arrayOf("audio/*")) }
+                                if (wide) AddButton("Add link", Icons.Link, each, true, addLink)
+                            }
+                            if (!wide) AddButton("Add link", Icons.Link, Modifier.fillMaxWidth(), false, addLink)
+                            Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = if (wide) TextAlign.End else TextAlign.Center)
                         }
                     }
+                    if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play, and keep going when you open the notes.", wide) }
                     itemsIndexed(tracks, { _, t -> t.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "track" }) { i, track ->
                         ReorderableItem(drag, track.id) {
                             TrackRow(
@@ -252,16 +261,7 @@ fun SongScreen(
                             )
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "foot") {
-                        Column(Modifier.padding(top = Dim.l), Arrangement.spacedBy(Dim.l)) {
-                            if (!wide) Row(horizontalArrangement = Arrangement.spacedBy(Dim.m)) {
-                                RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, Modifier.weight(1f), false, ::record)
-                                AddFile(Modifier.weight(1f), false) { addAudio.launch(arrayOf("audio/*")) }
-                            }
-                            Text("A recording plays only when you press play. It keeps going when you open the notes.", color = Ui.c.muted, style = Type.small)
-                            if (wide) Heading("YouTube videos") else Section("YouTube videos")
-                        }
-                    }
+                    if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", null, wide) }
                     itemsIndexed(videos, { _, v -> v.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "video" }) { i, video ->
                         ReorderableItem(drag, video.id) {
                             Row(
@@ -288,26 +288,9 @@ fun SongScreen(
                             }
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "link") {
-                        LineButton(
-                            "Add YouTube link", { linking = Video(newId(), "", "") }, Modifier.fillMaxWidth().padding(top = Dim.l),
-                            leading = { Icon(Icons.Link, null, Modifier.size(Dim.iconSmall), Ui.c.text) },
-                        )
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "foot") {
-                        Column(Modifier.padding(top = Dim.xl)) {
-                            if (wide) Heading("Music apps") else Section("Music apps")
-                            Text("Only here in the library, never in setlists or on stage.", color = Ui.c.muted, style = Type.small)
-                        }
-                    }
+                    if (song.links.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Music apps", "Only here in the library, never in setlists or on stage.", wide) }
                     items(song.links, { it.id }, { GridItemSpan(maxLineSpan) }, { "music" }) { link ->
                         MusicCardRow(song, link, { openLink(context, link.url) }, { app.library.loadCard(song.id, link) }, { app.library.removeLink(song.id, link) })
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "link") {
-                        LineButton(
-                            "Add music link", { addingMusic = true }, Modifier.fillMaxWidth().padding(top = Dim.s),
-                            leading = { Icon(Icons.Link, null, Modifier.size(Dim.iconSmall), Ui.c.text) },
-                        )
                     }
                 }
             }
@@ -351,27 +334,27 @@ fun SongScreen(
     linking?.let { video ->
         var url by rememberSaveable(video.id) { mutableStateOf(video.url) }
         var name by rememberSaveable(video.id) { mutableStateOf(video.label) }
+        val adding = video.url.isEmpty()
         val link = youtubeLink(url)
-        Ask(if (video.url.isEmpty()) "Add YouTube link" else "Change video", "", "Save", {
+        val music = musicLink(url).takeIf { adding }
+        Ask(if (adding) "Add link" else "Change video", "", "Save", {
             linking = null
+            if (music != null) app.library.addLink(song.id, music)
             if (link != null) app.library.updateSong(song.id) { s ->
                 val new = video.copy(url = link, label = name.trim().ifEmpty { "YouTube video" }, added = if (video.added == 0L) System.currentTimeMillis() else video.added)
                 s.copy(videos = if (s.videos.any { it.id == new.id }) s.videos.map { if (it.id == new.id) new else it } else s.videos + new)
             }
-        }, { linking = null }, canConfirm = link != null, body = {
-            TextInput(url, { url = it }, "Link from YouTube", icon = Icons.Link, keyboard = KeyboardType.Uri, capitals = KeyboardCapitalization.None, focus = video.url.isEmpty())
-            TextInput(name, { name = it }, "Name, for example Concert version")
-            if (url.isNotBlank() && link == null) Text(if (musicLink(url) != null) "This belongs under Music apps, further down." else "This is not a YouTube link. In YouTube, press Share, then Copy link.", color = Ui.c.muted, style = Type.small)
-        })
-    }
-    if (addingMusic) {
-        var url by rememberSaveable { mutableStateOf("") }
-        val link = musicLink(url)
-        Ask("Add music link", "", "Save", { addingMusic = false; if (link != null) app.library.addLink(song.id, link) }, { addingMusic = false }, canConfirm = link != null, body = {
-            TextInput(url, { url = it }, "Link to the song", icon = Icons.Link, keyboard = KeyboardType.Uri, capitals = KeyboardCapitalization.None, focus = true)
+        }, { linking = null }, canConfirm = link != null || music != null, body = {
+            TextInput(url, { url = it }, "Paste the link", icon = Icons.Link, keyboard = KeyboardType.Uri, capitals = KeyboardCapitalization.None, focus = adding)
+            // Music apps say the title themselves.
+            if (link != null) TextInput(name, { name = it }, "Name, for example Concert version")
             Text(
-                if (link != null) "${MusicService.of(link)?.label}. The title and cover load by themselves."
-                else "Works with Spotify, Apple Music and YouTube Music. In the music app press Share, then Copy link.",
+                when {
+                    music != null -> "${MusicService.of(music)?.label}. The title and cover load by themselves. Shows only in the library."
+                    link != null -> "YouTube video. When ticked, it also shows in setlists."
+                    adding -> "Works with YouTube, Spotify, Apple Music and YouTube Music. There, press Share, then Copy link."
+                    else -> "This is not a YouTube link. In YouTube, press Share, then Copy link."
+                },
                 color = Ui.c.muted, style = Type.small,
             )
         })
@@ -417,8 +400,14 @@ private fun RecordButton(on: Boolean, startedAt: Long?, modifier: Modifier, smal
 }
 
 @Composable
-private fun AddFile(modifier: Modifier, small: Boolean, onClick: () -> Unit) =
-    LineButton("Add file", onClick, modifier, small, leading = { Icon(Icons.Add, null, Modifier.size(Dim.iconSmall), Ui.c.text) })
+private fun AddButton(text: String, icon: ImageVector, modifier: Modifier, small: Boolean, onClick: () -> Unit) =
+    LineButton(text, onClick, modifier, small, leading = { Icon(icon, null, Modifier.size(Dim.iconSmall), Ui.c.text) })
+
+@Composable
+private fun ListHead(title: String, note: String?, wide: Boolean) = Column {
+    if (wide) Heading(title) else Section(title)
+    if (note != null) Text(note, color = Ui.c.muted, style = Type.small)
+}
 
 @Composable
 private fun ReorderableCollectionItemScope.TrackRow(

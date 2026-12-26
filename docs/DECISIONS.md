@@ -18,6 +18,7 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Lyrics | Not planned | Text files that act as pages, 16 lines each | They sort, tick and turn like photos |
 | Videos | Not planned | YouTube links, opened in YouTube | Ticked ones are under Listen on stage |
 | Music apps | Not planned | Spotify, Apple Music and YouTube Music links as cards, library only | Never in setlists or on stage, so they have no tick |
+| Listen tab | Add buttons beside each list | All add buttons at the top, one "Add link" for every service | Below the lists the owner could not find them. Differs from `design/concert-hall/04` |
 | Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
 
 ## Fixed for good
