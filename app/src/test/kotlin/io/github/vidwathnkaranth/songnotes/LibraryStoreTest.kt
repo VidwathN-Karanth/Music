@@ -182,6 +182,27 @@ class LibraryStoreTest {
         assertFalse(File(root, "Songs/Pdf/pages/n.pdf").exists())
     }
 
+    @Test fun `one page of long lyrics can go, and the others keep their words and writing`() {
+        val text = (1..40).joinToString("\n") { "line $it" }
+        var song = store.saveLyrics(newSong(), null, text)
+        val (first, second, third) = song.pages.filter { it.isLyrics }
+        val ink = listOf(PenStroke.of(PenColor.red, .01f, listOf(.1f, .2f)))
+        song = song.copy(data = song.data.copy(pages = song.pages.map { if (it.id == third.id) it.with(ink) else it })).also(store::saveSong)
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).removePages(song, setOf(second.id)) }
+        assertEquals(song.pages, store.loadSong("Vatapi")!!.pages)
+        song = store.removePages(song, setOf(second.id))
+        assertEquals(song.pages, storeOn(FileTree(root)).loadSong("Vatapi")!!.pages)
+        assertEquals(text, store.readLyrics(song, first.file))
+        // A correction on the first page does not bring the second one back, and the writing stays on the third.
+        song = store.saveLyrics(song, first.file, text.replace("line 1\n", "line one\n"))
+        val left = song.pages.filter { it.isLyrics }
+        assertEquals(listOf(first.id to 0, third.id to 2), left.map { it.id to it.pdfPage })
+        assertTrue(left.last().written)
+        // New words on it do show.
+        song = store.saveLyrics(song, left[0].file, text.replace("line 20", "line twenty"))
+        assertEquals(listOf<Int?>(0, 1, 2), song.pages.filter { it.isLyrics }.map { it.pdfPage })
+    }
+
     @Test fun `trash is emptied after 30 days only`() {
         store.trashSong(newSong())
         clock += 29L * 24 * 60 * 60 * 1000

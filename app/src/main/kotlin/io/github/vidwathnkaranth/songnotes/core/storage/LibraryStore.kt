@@ -227,7 +227,8 @@ class LibraryStore(
      * The new file is safely there before the old one goes to the trash.
      */
     fun saveLyrics(song: Song, old: String?, text: String, scroll: Boolean = false): Song {
-        val next = addFiles(song, "pages", listOf(NewFile("Lyrics ${LocalDateTime.now().format(LYRICS_TIME)}.txt") { text.byteInputStream() })) { data, names -> withLyrics(data, old, "pages/${names[0]}", text, scroll) }
+        val oldText = old?.let { runCatching { readLyrics(song, it) }.getOrNull() }
+        val next = addFiles(song, "pages", listOf(NewFile("Lyrics ${LocalDateTime.now().format(LYRICS_TIME)}.txt") { text.byteInputStream() })) { data, names -> withLyrics(data, old, "pages/${names[0]}", text, scroll, oldText) }
         if (old != null) quietly { trash("${song.path}/$old", Trashed.Kind.page, song.id, old.leaf()) }
         return next
     }
@@ -237,13 +238,17 @@ class LibraryStore(
         song.copy(data = withLyrics(song.data, file, file, readLyrics(song, file), scroll)).also(::saveSong)
 
     /** Puts the pages of the lyrics in [file] where those of [old] were, or last. */
-    private fun withLyrics(data: SongFile, old: String?, file: String, text: String, scroll: Boolean): SongFile {
+    private fun withLyrics(data: SongFile, old: String?, file: String, text: String, scroll: Boolean, oldText: String? = null): SongFile {
         val before = data.pages.filter { old != null && it.file == old }
         // Ids stay, so ticks and setlists still mean the same page.
         // Writing stays too, but only while the page keeps its shape. The screens ask before it would go.
         val sameShape = before.firstOrNull()?.scrolls == scroll
-        val pages = (if (scroll) listOf(null) else lyricPages(text).indices.toList()).mapIndexed { i, part ->
-            val was = before.getOrNull(i)
+        val split = sameShape && !scroll
+        // A page the user removed from these lyrics stays away while its words are still the same.
+        val oldParts = if (split && oldText != null) lyricPages(oldText) else emptyList()
+        val parts = lyricPages(text).withIndex().filter { (i, words) -> words != oldParts.getOrNull(i) || before.any { it.pdfPage == i } }.map { it.index }
+        val pages = (if (scroll) listOf(null) else parts.ifEmpty { lyricPages(text).indices.toList() }).mapIndexed { i, part ->
+            val was = if (split) before.find { it.pdfPage == part } else before.getOrNull(i)
             Page(was?.id ?: newId(), file, part, was?.edit?.takeIf { sameShape })
         }
         val at = data.pages.indexOfFirst { it.file == old }.takeIf { it >= 0 } ?: data.pages.size
@@ -253,7 +258,7 @@ class LibraryStore(
             hidden = when {
                 // One long page shows when any part of it did.
                 scroll && before.any { it.id !in data.hidden } -> data.hidden - before.map { it.id }.toSet()
-                unticked -> data.hidden + pages.drop(before.size).map { it.id }
+                unticked -> data.hidden + (pages.map { it.id } - before.map { it.id }.toSet())
                 else -> data.hidden
             },
         )

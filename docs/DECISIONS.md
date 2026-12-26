@@ -32,11 +32,14 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Reader bars in landscape | Same as portrait | Slim, icon beside its name, on phones | Leaves the height to the notes |
 | Lyrics from a website | Pages, sideways | One long page that scrolls down, in the library and in setlists. Pages, sideways is one tap away. Photos, scans and PDFs still turn sideways | Owner's choice. Differs from the plan |
 | Sharing one page | None | The menu under each page has Share as picture, with edits and writing. Lyrics and imported PDFs can also be shared as one whole PDF. A photo has no PDF choice, and scroll-down lyrics only have the PDF | Owner's choice |
-| A song as PDF | None | Save as PDF and Send as PDF, in the song's menu and in the notes opened from the library. One JPEG per page, so files stay small | Owner's choice |
+| Selecting pages | Hold a page to tick what shows in setlists | Hold a page to select it, then show in setlists, hide or delete all selected ones at once. The tick means selected; “Not in setlists” on the page says the rest | Owner's choice: ticks for setlists and for deleting must not be mixed up |
+| Moving pages | Drag the handle, or hold the page | Only hold and drag the page. The two lines only open the menu, which still has Move earlier and Move later | Owner's choice: pages moved by accident |
+| Deleting a lyrics page | Not planned | One page of split lyrics can go; the text file keeps all words. Making the lyrics scroll down, or changing the words of that page, brings it back | Pages can be selected one by one |
+| A song as PDF | None | Save as PDF and Send as PDF in the song's menu. The notes opened from the library have a Share button that asks for an image of the page or a PDF of all pages. One JPEG per page, so files stay small | Owner's choice |
 | Song picture | Its own button | In the song's menu | Owner's choice |
 | Order of the library | Recently opened | The user's own order, kept in `library.json`. Hold a song and drag it, or let go for the menu. Every start of the app begins with it; a library that starts empty shows the newest first until the next start | Owner's choice |
 | Library and Setlists | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
-| Writing on a page | Left for later | A pencil in the top bar of notes opened from the library, which shows after one tap on the page (“Edit page” has a gear, so the two are not mixed up): black, red, blue, green, three widths, eraser, undo and redo. Setlists show the writing and offer no pencil. It is saved by itself in `song.json` as strokes drawn over the page, so the original file is never changed | Owner's choice. The plan had pen notes for a later version |
+| Writing on a page | Left for later | A pencil in the top bar of notes opened from the library, which shows after one tap on the page (“Edit page” has a gear, so the two are not mixed up): black, red, blue, green, four widths shown as lines above the colours, eraser, undo and redo. Setlists show the writing and offer no pencil. It is saved by itself in `song.json` as strokes drawn over the page, so the original file is never changed | Owner's choice. The plan had pen notes for a later version |
 | Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
 
 ## Fixed for good

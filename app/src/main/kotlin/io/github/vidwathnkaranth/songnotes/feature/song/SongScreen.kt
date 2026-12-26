@@ -43,6 +43,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.background
 import android.Manifest
 import android.content.pm.PackageManager
@@ -148,14 +152,18 @@ fun SongScreen(
     // Notes and Listen lie side by side, and a swipe or a tab slides from one to the other.
     val sections = key(song.id) { rememberPagerState(if (listen) 1 else 0) { 2 } }
     val still = LocalStillMotion.current
-    // Holding a page brings up the boxes that say what setlists show.
-    var choosing by rememberSaveable(song.id) { mutableStateOf(false) }
-    BackHandler(choosing) { choosing = false }
-    LaunchedEffect(sections.settledPage) { if (sections.settledPage == 1) choosing = false }
+    // Holding a page selects it. The buttons at the bottom then act on every selected page.
+    var picked by rememberSaveable(song.id) { mutableStateOf(emptySet<String>()) }
+    val chosen = song.pages.filter { it.id in picked }
+    val choosing = chosen.isNotEmpty()
+    // What was selected before the finger went down, for when it moves the page instead.
+    var beforeHold by remember { mutableStateOf(emptySet<String>()) }
+    BackHandler(choosing) { picked = emptySet() }
+    LaunchedEffect(sections.settledPage) { if (sections.settledPage == 1) picked = emptySet() }
     fun open(section: Int) { scope.launch { if (still) sections.scrollToPage(section) else sections.animateScrollToPage(section) } }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<Page?>(null) }
+    var removing by remember { mutableStateOf(emptySet<String>()) }
     var reshaping by remember { mutableStateOf<Page?>(null) }
     var renaming by remember { mutableStateOf<AudioTrack?>(null) }
     var dropping by remember { mutableStateOf<AudioTrack?>(null) }
@@ -168,7 +176,11 @@ fun SongScreen(
     var tracks by remember(song.audio) { mutableStateOf(song.audio) }
     var videos by remember(song.videos) { mutableStateOf(song.videos) }
     val names = remember(pages) { song.copy(data = song.data.copy(pages = pages)).pageNames() }
-    fun show(id: String, on: Boolean) = app.library.updateSong(song.id) { it.copy(hidden = if (on) it.hidden - id else it.hidden + id) }
+    fun showChosen(on: Boolean) {
+        val ids = chosen.map { it.id }.toSet()
+        picked = emptySet()
+        app.library.updateSong(song.id) { it.copy(hidden = if (on) it.hidden - ids else it.hidden + ids) }
+    }
     fun savePages(next: List<Page>) {
         pages = next
         val order = next.map { it.id }
@@ -273,8 +285,11 @@ fun SongScreen(
                 if (pages.isNotEmpty()) {
                     // The same height with and without the button, or the page would slip away under the finger that holds it.
                     Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (choosing) "Tick what shows in setlists." else "Hold a page to choose what shows in setlists.", Modifier.weight(1f), color = Ui.c.muted, style = Type.small)
-                        if (choosing) TextButton({ choosing = false }) { Text("Done", color = Ui.c.accent, style = Type.button) }
+                        Text(if (choosing) "${chosen.size} selected" else "Hold a page to select it, or hold and drag to move it.", Modifier.weight(1f), color = if (choosing) Ui.c.text else Ui.c.muted, style = Type.small)
+                        if (choosing) {
+                            if (chosen.size < song.pages.size) TextButton({ picked = song.pages.map { it.id }.toSet() }) { Text("Select all", color = Ui.c.accent, style = Type.tab) }
+                            TextButton({ picked = emptySet() }) { Text("Clear", color = Ui.c.accent, style = Type.tab) }
+                        }
                     }
                 }
             }
@@ -288,10 +303,13 @@ fun SongScreen(
                     MenuItem(if (page.scrolls) "Split into pages" else "Make a scroll-down PDF") {
                         if (pages.any { it.file == page.file && it.written }) reshaping = page else app.library.scrollLyrics(song.id, page.file, !page.scrolls)
                     }.takeIf { page.isLyrics },
-                    MenuItem(if (page.isLyrics) "Remove lyrics" else "Remove page") { removing = page },
+                    MenuItem(if (page.scrolls) "Delete lyrics" else "Delete page") { removing = setOf(page.id) },
                 ),
-                onOpen = { onRead(page.id) }, onMove = { by -> savePages(pages.moved(i, i + by)) }, onDropped = { savePages(pages) },
-                name = names[page.id].orEmpty(), shown = page.id !in song.data.hidden, onShown = { show(page.id, it) }, choosing = choosing, onHold = { choosing = true },
+                onOpen = { onRead(page.id) }, onMove = { by -> savePages(pages.moved(i, i + by)) }, onDropped = {
+                    if (pages.map { it.id } != song.pages.map { it.id }) { picked = beforeHold; savePages(pages) }
+                },
+                name = names[page.id].orEmpty(), shown = page.id !in song.data.hidden, picked = (page.id in picked).takeIf { choosing },
+                onPick = { picked = if (page.id in picked) picked - page.id else picked + page.id }, onHold = { beforeHold = picked; picked = picked + page.id },
             )
         }
         item(contentType = "add") { AddCell("Add page\nor lyrics", pageHeight, sources) }
@@ -394,7 +412,13 @@ fun SongScreen(
                 }
                 Box(Modifier.graphicsLayer { translationY = -lifted() }.onSizeChanged { headHeight = it.height }.then(ShareTouch).padding(horizontal = edge)) { Head() }
             }
-            if (!wide) BottomBar { MainButton("Open notes", { onRead(null) }, Modifier.fillMaxWidth(), enabled = pages.isNotEmpty()) }
+            if (choosing) BottomBar {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(Dim.s)) {
+                    PickedButton("Show in setlists", Icons.Setlists, chosen.any { it.id in song.data.hidden }) { showChosen(true) }
+                    PickedButton("Hide from setlists", Icons.HideFromSetlists, chosen.any { it.id !in song.data.hidden }) { showChosen(false) }
+                    PickedButton("Delete", Icons.Trash, true, Ui.c.record) { removing = chosen.map { it.id }.toSet() }
+                }
+            } else if (!wide) BottomBar { MainButton("Open notes", { onRead(null) }, Modifier.fillMaxWidth(), enabled = pages.isNotEmpty()) }
         }
         // Keeps the clock readable once the list has moved under it.
         val moved by remember(song.id) { derivedStateOf { lifted() > 0 } }
@@ -414,15 +438,20 @@ fun SongScreen(
             reshaping = null; app.library.scrollLyrics(song.id, page.file, !page.scrolls)
         }, { reshaping = null })
     }
-    removing?.let { page ->
-        // Long lyrics are several pages of one text, so they go together.
-        val gone = if (page.isLyrics) song.pages.filter { it.file == page.file }.map { it.id }.toSet() else setOf(page.id)
-        val text = if (page.isLyrics) "They go to the trash for ${LibraryStore.TRASH_DAYS} days."
-        else "Its file goes to the trash for ${LibraryStore.TRASH_DAYS} days, unless another page still uses it."
-        val ink = if (song.pages.any { it.id in gone && it.written }) " What you wrote on it with the pencil can’t be brought back." else ""
-        Ask(if (page.isLyrics) "Remove these lyrics?" else "Remove this page?", text + ink, "Remove", {
-            removing = null; app.library.removePages(song.id, gone)
-        }, { removing = null })
+    if (removing.isNotEmpty()) {
+        val (gone, kept) = song.pages.partition { it.id in removing }
+        // A file goes to the trash with its last page, so one page of a longer file has no way back.
+        val parts = gone.count { page -> kept.any { it.file == page.file } }
+        val days = LibraryStore.TRASH_DAYS
+        val text = when (parts) {
+            0 -> "You can restore from the trash for $days days."
+            gone.size -> "The other pages of this PDF or lyrics stay, so this can’t be undone."
+            else -> "You can restore from the trash for $days days, except $parts from a PDF or lyrics whose other pages stay."
+        }
+        val ink = if (gone.any { it.written }) " What you wrote with the pencil can’t be brought back." else ""
+        Ask(if (gone.size > 1) "Delete ${gone.size} pages?" else "Delete “${names[gone.firstOrNull()?.id] ?: "page"}”?", text + ink, "Delete", {
+            app.library.removePages(song.id, removing); removing = emptySet(); picked = emptySet()
+        }, { removing = emptySet() })
     }
     dropping?.let { track ->
         Ask("Delete “${track.label}”?", "The recording goes to the trash for ${LibraryStore.TRASH_DAYS} days.", "Delete", {
@@ -472,6 +501,16 @@ fun SongScreen(
             app.library.updateSong(song.id) { s -> s.copy(audio = s.audio.map { if (it.id == track.id) it.copy(label = text.trim()) else it }) }
         }, { renaming = null }, canConfirm = text.isNotBlank(), body = { TextInput(text, { text = it }, "Name", focus = true) })
     }
+}
+
+/** One of the buttons for the selected pages. It is pale when it would change nothing. */
+@Composable
+private fun RowScope.PickedButton(text: String, icon: ImageVector, enabled: Boolean, tint: Color = Ui.c.text, onClick: () -> Unit) = Column(
+    Modifier.weight(1f).fillMaxHeight().alpha(if (enabled) 1f else .45f).clip(Shapes.field).background(Ui.c.card).clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = Dim.button).padding(Dim.s),
+    Arrangement.spacedBy(Dim.xs, Alignment.CenterVertically), Alignment.CenterHorizontally,
+) {
+    Icon(icon, null, Modifier.size(Dim.icon), tint)
+    Text(text, color = Ui.c.text, style = Type.small, textAlign = TextAlign.Center)
 }
 
 /** Touches also reach what lies underneath, so the lists scroll and swipe from the head too. */

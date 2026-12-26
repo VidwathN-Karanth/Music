@@ -1,7 +1,7 @@
 package io.github.vidwathnkaranth.songnotes.feature.reader
 
 import io.github.vidwathnkaranth.songnotes.core.design.MenuItem
-import io.github.vidwathnkaranth.songnotes.feature.song.pdfMenu
+import io.github.vidwathnkaranth.songnotes.feature.song.shareMenu
 import io.github.vidwathnkaranth.songnotes.core.design.MenuHost
 import io.github.vidwathnkaranth.songnotes.core.render.LongPage
 import androidx.compose.runtime.derivedStateOf
@@ -425,7 +425,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
                 Tool(slim, "Stage lock", Icons.Lock) { locked = true; controls = false; panel = null; if (!settings.lockedZoom) zoom.reset() }
                 Tool(slim, "Turning", Icons.Turning) { panel = if (panel == Panel.Turning) null else Panel.Turning }
                 Tool(slim, "Rotation", Icons.Rotation) { panel = if (panel == Panel.Rotation) null else Panel.Rotation }
-                if (!isSetlist && sheet != null) MenuHost(pdfMenu(sheet.song)) { open -> Tool(slim, "PDF", Icons.Pdf, open) }
+                if (!isSetlist && sheet != null) MenuHost(shareMenu(sheet.song, sheet.pages)) { open -> Tool(slim, "Share", Icons.Share, open) }
                 if (onEdit != null && sheet != null) Tool(slim, if (sheet.pages.first().isLyrics) "Edit lyrics" else "Edit page", Icons.Gear) { onEdit(sheet.song, sheet.pages.first()) }
             }
         }

@@ -12,6 +12,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,32 +54,32 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> =
     if (from !in indices || to !in indices) this else toMutableList().apply { add(to, removeAt(from)) }
 
 /**
- * One page that can be dragged to a new place. Hold the picture, or drag the handle.
- * Tapping the handle opens the same moves as buttons, for TalkBack and unsteady hands.
- * With [onShown], holding also calls [onHold]. While [choosing], a small box sits in the corner and a tap on the page ticks it.
+ * One page. Hold the picture to drag it to a new place; nothing else moves it.
+ * The two lines open a menu, with the same moves as buttons for TalkBack and unsteady hands.
+ * Holding also calls [onHold]. While pages are being selected, [picked] is not null: a small box sits in the corner and a tap calls [onPick].
  */
 @Composable
 fun LazyGridItemScope.PageCell(
     state: ReorderableLazyGridState, id: String, number: Int, count: Int, height: Dp, uri: Uri, pdfPage: Int?, edit: Edit?,
     note: String?, menu: List<MenuItem>, onOpen: (() -> Unit)?, onMove: (Int) -> Unit, onDropped: () -> Unit,
-    name: String = "Page $number", shown: Boolean = true, onShown: ((Boolean) -> Unit)? = null, choosing: Boolean = false, onHold: () -> Unit = {},
+    name: String = "Page $number", shown: Boolean = true, picked: Boolean? = null, onPick: () -> Unit = {}, onHold: (() -> Unit)? = null,
 ) {
     ReorderableItem(state, id) { dragging ->
         Column(Modifier.scale(if (dragging) 1.04f else 1f)) {
-            val ticking = choosing && onShown != null
-            val open = if (ticking) Modifier.toggleable(shown, role = Role.Checkbox, onValueChange = onShown)
+            val open = if (picked != null) Modifier.toggleable(picked, role = Role.Checkbox, onValueChange = { onPick() })
             else if (onOpen != null) Modifier.clickable(onClickLabel = "Open notes here", role = Role.Button, onClick = onOpen) else Modifier
             Box {
-                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).longPressDraggableHandle(onDragStarted = { onHold() }, onDragStopped = onDropped).then(open).clearAndSetSemantics {
+                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).longPressDraggableHandle(onDragStarted = { onHold?.invoke() }, onDragStopped = onDropped).then(open).clearAndSetSemantics {
                     contentDescription = name
-                    if (onShown != null) stateDescription = if (shown) "Shows in setlists" else "Not in setlists"
-                    if (ticking) {
+                    val place = if (shown) "Shows in setlists" else "Not in setlists"
+                    if (onHold != null) stateDescription = if (picked == null) place else if (picked) "Selected. $place" else "Not selected. $place"
+                    if (picked != null) {
                         role = Role.Checkbox
-                        toggleableState = ToggleableState(shown)
-                        onClick { onShown(!shown); true }
+                        toggleableState = ToggleableState(picked)
+                        onClick { onPick(); true }
                     } else {
                         if (onOpen != null) onClick("Open notes here") { onOpen(); true }
-                        if (onShown != null) onLongClick("Choose what shows in setlists") { onHold(); true }
+                        if (onHold != null) onLongClick("Select") { onHold(); true }
                     }
                 })
                 // In words, not by fading the picture: a faded page looks as if its edits were lost.
@@ -87,7 +88,8 @@ fun LazyGridItemScope.PageCell(
                     Modifier.align(Alignment.BottomCenter).padding(Dim.xs).background(Stage.background.copy(alpha = .8f), Shapes.row).padding(horizontal = Dim.s).clearAndSetSemantics {},
                     color = Stage.text, style = Type.small, textAlign = TextAlign.Center,
                 )
-                if (ticking) Box(Modifier.align(Alignment.TopEnd).padding(Dim.xs)) { TickMark(shown) }
+                if (picked == true) Box(Modifier.matchParentSize().border(Dim.tab, Ui.c.accent, Shapes.page))
+                if (picked != null) Box(Modifier.align(Alignment.TopEnd).padding(Dim.xs)) { TickMark(picked) }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -100,7 +102,7 @@ fun LazyGridItemScope.PageCell(
                 )
                 MenuHost(moves + menu) { openMenu ->
                     Box(
-                        Modifier.size(Dim.touch).draggableHandle(onDragStopped = onDropped).clip(Shapes.pill).clickable(role = Role.Button, onClick = openMenu)
+                        Modifier.size(Dim.touch).clip(Shapes.pill).clickable(role = Role.Button, onClick = openMenu)
                             .clearAndSetSemantics { contentDescription = "Move or change $name"; onClick { openMenu(); true } },
                         Alignment.Center,
                     ) { Icon(Icons.Handle, null, Modifier.size(Dim.icon), Ui.c.muted) }

@@ -159,6 +159,19 @@ fun rememberPageShare(song: Song): (Page) -> List<MenuItem> {
     }
 }
 
+/** Sharing from the open notes: the [pages] on screen as an image, or everything in the song as one PDF. Lyrics that scroll down are too long for an image. */
+@Composable
+fun shareMenu(song: Song, pages: List<Page>): List<MenuItem> {
+    val library = LocalApp.current.library
+    val send = rememberSend()
+    val names = song.pageNames()
+    val one = song.pages.size == 1
+    return pages.filter { !it.scrolls }.map { page ->
+        val name = names[page.id].orEmpty()
+        MenuItem(if (one) "As image" else "As image ($name)") { send("Share $name", "image/jpeg") { library.exportPicture(song.id, page) } }
+    } + MenuItem(if (one) "As PDF" else "As PDF (all pages)") { send("Share ${song.title}", "application/pdf") { library.exportPdf(song.id) } }
+}
+
 /** All notes and lyrics of a song as one PDF, to keep on the phone or to send. The song itself does not change. */
 @Composable
 fun pdfMenu(song: Song): List<MenuItem> {

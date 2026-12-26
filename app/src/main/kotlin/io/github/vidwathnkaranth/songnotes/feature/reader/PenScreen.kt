@@ -22,6 +22,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
@@ -86,7 +95,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** How thick the pencil is, as a share of the page's width on the screen. */
-private val WIDTHS = listOf(.003f, .006f, .012f)
+private val WIDTHS = listOf(.0015f, .003f, .006f, .012f)
+private val WIDTH_NAMES = listOf("Extra thin", "Thin", "Medium", "Thick")
+/** The same four on their buttons. */
+private val LINE_SIZES = listOf(Dim.hair, Dim.stroke, Dim.tab, Dim.s)
 private const val MOST_PIXELS = 3000f
 
 /**
@@ -108,7 +120,7 @@ fun PenScreen(song: Song, page: Page, share: Float, onClose: () -> Unit) {
     var past by remember { mutableStateOf(listOf<List<PenStroke>>()) }
     var future by remember { mutableStateOf(listOf<List<PenStroke>>()) }
     var color by rememberSaveable { mutableStateOf(PenColor.red) }
-    var width by rememberSaveable { mutableIntStateOf(1) }
+    var width by rememberSaveable { mutableIntStateOf(2) }
     var erasing by rememberSaveable { mutableStateOf(false) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(false) }
@@ -301,13 +313,26 @@ fun PenScreen(song: Song, page: Page, share: Float, onClose: () -> Unit) {
                 Alignment.Center,
             ) { Box(Modifier.size(Dim.xxl).border(Dim.tab, if (on) Stage.accent else Stage.track, CircleShape).padding(Dim.xs).background(Stage.paper, CircleShape).padding(Dim.xs).background(Stage.inkOf(c), CircleShape)) }
         }
-        val names = listOf("thin", "medium", "thick")
-        Box(
-            Modifier.size(Dim.touch).clip(CircleShape).clickable(role = Role.Button) { width = (width + 1) % WIDTHS.size; erasing = false }
-                .semantics { contentDescription = "Pencil thickness, ${names[width]}. Tap to change" },
-            Alignment.Center,
-        ) { Box(Modifier.size(Dim.xxl).background(Stage.panel, CircleShape), Alignment.Center) { Box(Modifier.size(listOf(Dim.xs, Dim.s, Dim.dot)[width]).background(Stage.text, CircleShape)) } }
         IconBtn(Icons.Eraser, if (erasing) "Eraser, on" else "Eraser", { erasing = !erasing }, tint = if (erasing) Stage.onAccent else Stage.text, fill = if (erasing) Stage.accent else Stage.background)
+    }
+    // Each thickness is drawn as a line of that thickness, so nobody takes it for a colour.
+    val lines = @Composable { words: Boolean ->
+        WIDTH_NAMES.forEachIndexed { i, name ->
+            val on = !erasing && width == i
+            Column(
+                Modifier.widthIn(min = Dim.touch).clip(Shapes.field).clickable(role = Role.RadioButton) { width = i; erasing = false }
+                    .clearAndSetSemantics { contentDescription = "$name line"; role = Role.RadioButton; selected = on; onClick { width = i; erasing = false; true } }
+                    .heightIn(min = Dim.touch).padding(Dim.xs),
+                Arrangement.spacedBy(Dim.xs, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(Dim.touch, Dim.xxl).background(Stage.panel, Shapes.field).border(Dim.tab, if (on) Stage.accent else Stage.panel, Shapes.field).drawBehind {
+                    val w = this.size.width; val h = this.size.height
+                    val wave = Path().apply { moveTo(w * .22f, h * .6f); cubicTo(w * .4f, h * .1f, w * .6f, h * .9f, w * .78f, h * .4f) }
+                    drawPath(wave, Stage.text, style = Stroke(LINE_SIZES[i].toPx(), cap = StrokeCap.Round))
+                })
+                if (words) Text(name, color = if (on) Stage.accent else Stage.text, style = Type.small)
+            }
+        }
     }
     val steps = @Composable {
         IconBtn(Icons.Undo, "Undo", ::undo, tint = Stage.text, enabled = past.isNotEmpty())
@@ -322,12 +347,15 @@ fun PenScreen(song: Song, page: Page, share: Float, onClose: () -> Unit) {
     val slim = config.screenWidthDp > config.screenHeightDp && config.screenHeightDp < Dim.medium.value
     Column(Modifier.fillMaxSize().background(Stage.background).windowInsetsPadding(WindowInsets.displayCutout)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Dim.s), verticalAlignment = Alignment.CenterVertically) {
-            if (slim) tools() else Text(song.pageNames()[page.id].orEmpty(), Modifier.padding(start = Dim.s), color = Stage.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.weight(1f))
+            if (slim) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { lines(false); tools() } else Text(song.pageNames()[page.id].orEmpty(), Modifier.padding(start = Dim.s), color = Stage.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!slim) Box(Modifier.weight(1f))
             steps()
         }
         board(Modifier.weight(1f))
-        if (!slim) Row(Modifier.fillMaxWidth().padding(horizontal = Dim.s, vertical = Dim.s), Arrangement.SpaceEvenly, Alignment.CenterVertically) { tools() }
+        if (!slim) Column(Modifier.fillMaxWidth().padding(Dim.s)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) { lines(true) }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) { tools() }
+        }
     }
     if (clearing) Ask(
         "Remove all writing?", "Everything written on this page goes. The page itself stays.", "Remove",
