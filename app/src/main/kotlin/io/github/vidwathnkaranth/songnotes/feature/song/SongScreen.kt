@@ -288,7 +288,7 @@ fun SongScreen(
                         Text(if (choosing) "${chosen.size} selected" else "Hold a page to select it, or hold and drag to move it.", Modifier.weight(1f), color = if (choosing) Ui.c.text else Ui.c.muted, style = Type.small)
                         if (choosing) {
                             if (chosen.size < song.pages.size) TextButton({ picked = song.pages.map { it.id }.toSet() }) { Text("Select all", color = Ui.c.accent, style = Type.tab) }
-                            TextButton({ picked = emptySet() }) { Text("Clear", color = Ui.c.accent, style = Type.tab) }
+                            TextButton({ picked = emptySet() }) { Text("Done", color = Ui.c.accent, style = Type.tab) }
                         }
                     }
                 }
@@ -387,7 +387,9 @@ fun SongScreen(
 
     @Composable
     fun Items(list: LazyGridState, modifier: Modifier, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
-        GridCells.Fixed(columns), modifier, list, PaddingValues(edge, if (wide) Dim.xl else Dim.none, edge, Dim.xl),
+        GridCells.Fixed(columns),
+        // A tap beside the pages ends selecting and changes nothing. Pages and buttons take their own taps first.
+        modifier.pointerInput(song.id, choosing) { if (choosing) detectTapGestures { picked = emptySet() } }, list, PaddingValues(edge, if (wide) Dim.xl else Dim.none, edge, Dim.xl),
         horizontalArrangement = Arrangement.spacedBy(if (wide) Dim.l else Dim.dot), verticalArrangement = Arrangement.spacedBy(Dim.s), content = content,
     )
 
