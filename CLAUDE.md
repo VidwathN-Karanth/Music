@@ -1,6 +1,7 @@
 # Sheet music app for Android
 
 Native Kotlin and Jetpack Compose app for phones and tablets. The full plan is `docs/PLAN.md`: read it before any work.
+Where the code differs from the plan, `docs/DECISIONS.md` says why and wins.
 
 - `design/*.png`: the approved screens. Match them. Song names and notes in them are examples.
 - `design/source/`: the same screens as HTML, for exact colours, sizes and spacing. Do not ship or copy this code into the app.
@@ -9,7 +10,7 @@ Native Kotlin and Jetpack Compose app for phones and tablets. The full plan is `
 
 ## Rules
 
-- The user's folder is the source of truth. Room is a cache.
+- The user's folder is the source of truth. The index file (`index.json` in app storage) is only a cache.
 - The app name is temporary. Read it from the app_name resource; never hard-code it.
 - Never modify or delete an imported original.
 - Never re-sort pages.
