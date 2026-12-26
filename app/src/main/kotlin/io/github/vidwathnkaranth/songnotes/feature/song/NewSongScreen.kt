@@ -1,5 +1,8 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
+import io.github.vidwathnkaranth.songnotes.core.storage.LibraryStore
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import io.github.vidwathnkaranth.songnotes.core.design.summary
 import io.github.vidwathnkaranth.songnotes.core.design.Tags
@@ -110,22 +113,37 @@ fun FillSongScreen(song: Song, onSkip: () -> Unit, onImport: (List<Incoming>) ->
     }
 }
 
-/** Packs a song into a file and lets Android ask where it should go. */
+/** Packs a song into a file for this app, or its notes into a [pdf], and lets Android ask where it should go. */
 @Composable
-fun rememberExport(): (Song) -> Unit {
+fun rememberExport(pdf: Boolean = false): (Song) -> Unit {
     val library = LocalApp.current.library
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     return { song ->
         scope.launch {
-            val file = library.exportSong(song.id) ?: return@launch
-            val send = Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val file = (if (pdf) library.exportPdf(song.id) else library.exportSong(song.id)) ?: return@launch
+            val send = Intent(Intent.ACTION_SEND).setType(if (pdf) "application/pdf" else "application/zip").putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             send.clipData = ClipData.newRawUri(song.title, file)
             if (activity == null) return@launch
             // This app takes song files too, but sending a song to itself would do nothing.
-            activity.startActivity(Intent.createChooser(send, "Export ${song.title}").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(activity.componentName)))
+            activity.startActivity(Intent.createChooser(send, "${if (pdf) "Send" else "Export"} ${song.title}").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(activity.componentName)))
         }
     }
+}
+
+/** All notes and lyrics of a song as one PDF, to keep on the phone or to send. The song itself does not change. */
+@Composable
+fun pdfMenu(song: Song): List<MenuItem> {
+    val library = LocalApp.current.library
+    val scope = rememberCoroutineScope()
+    val send = rememberExport(pdf = true)
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch { library.exportPdf(song.id, uri) }
+    }
+    return if (song.pages.isEmpty()) emptyList() else listOf(
+        MenuItem("Save as PDF") { save.launch(LibraryStore.safeName(song.title).ifEmpty { "Song" } + ".pdf") },
+        MenuItem("Send as PDF") { send(song) },
+    )
 }
 
 /** Shows what an exported song holds. Nothing is added before the user says so. */

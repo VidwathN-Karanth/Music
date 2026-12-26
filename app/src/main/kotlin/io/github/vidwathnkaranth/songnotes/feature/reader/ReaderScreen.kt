@@ -1,5 +1,10 @@
 package io.github.vidwathnkaranth.songnotes.feature.reader
 
+import io.github.vidwathnkaranth.songnotes.core.design.MenuItem
+import io.github.vidwathnkaranth.songnotes.feature.song.pdfMenu
+import io.github.vidwathnkaranth.songnotes.core.design.MenuHost
+import io.github.vidwathnkaranth.songnotes.core.render.LongPage
+import androidx.compose.runtime.derivedStateOf
 import io.github.vidwathnkaranth.songnotes.core.quiet.openLink
 import io.github.vidwathnkaranth.songnotes.core.design.CoverInk
 import androidx.compose.ui.platform.LocalContext
@@ -87,9 +92,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.vidwathnkaranth.songnotes.LocalApp
@@ -126,9 +128,9 @@ import kotlin.math.roundToInt
 
 private enum class Panel { Brightness, Listen, Turning, Rotation, Songs }
 
-/** The full-screen notes. [songs] is one song, or a whole setlist in concert order. Notes opened from a setlist have no [onEdit]. */
+/** The full-screen notes. [songs] is one song, or a whole setlist in concert order. Notes opened from a setlist have no [onEdit] and no [onPen], which gets how far down a long page is. */
 @Composable
-fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPage: String?, onClose: () -> Unit, onEdit: ((Song, Page) -> Unit)?) {
+fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPage: String?, onClose: () -> Unit, onEdit: ((Song, Page) -> Unit)?, onPen: ((Song, Page, Float) -> Unit)?) {
     val app = LocalApp.current
     val activity = LocalActivity.current as MainActivity
     val view = LocalView.current
@@ -150,6 +152,8 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     // The song's number comes with it, because a setlist may play the same song twice.
     var placeId by rememberSaveable { mutableStateOf(startPage ?: songs.getOrNull(startSong)?.pages?.firstOrNull()?.id ?: "") }
     var placeSong by rememberSaveable { mutableIntStateOf(startSong) }
+    // How far down a long page was when the user left it to write on it.
+    var placeDown by rememberSaveable { mutableFloatStateOf(0f) }
     val book = remember { Book(scope, sheets.indexOfPage(placeSong, placeId)) }
     book.count = sheets.size
     book.halfSteps = settings.halfPage
@@ -160,6 +164,8 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     val sheetIndex = book.sheet.coerceIn(0, max(0, sheets.lastIndex))
     val sheet = sheets.getOrNull(sheetIndex)
     LaunchedEffect(sheet) { sheet?.let { placeId = it.pages.first().id; placeSong = it.songIndex }; zoom.reset() }
+    // A turned phone has another shape, and the old zoom could point beside the page.
+    LaunchedEffect(size) { zoom.reset() }
 
     var locked by rememberSaveable { mutableStateOf(isSetlist && settings.lockSetlists) }
     var controls by rememberSaveable { mutableStateOf(false) }
@@ -169,10 +175,19 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     val guard = remember { TurnGuard() }
     val gap = (settings.lockGapSeconds * 1000).toLong()
 
+    // Each long page keeps its own place while the notes are open.
+    val scrollers = remember { mutableMapOf<String, Scroller>() }
+    val density = LocalDensity.current
+    fun scrollerOf(s: Sheet) = if (s.scrolls) scrollers.getOrPut("${s.songIndex}|${s.pages[0].id}") { Scroller(scope, density) } else null
+    val scroller = sheet?.let(::scrollerOf)
+    val more by remember(scroller) { derivedStateOf { scroller?.canStep(1) == true } }
+
     fun mayTurn() = !locked || guard.allows(SystemClock.uptimeMillis(), gap)
     fun turn(dir: Int) {
         if (!mayTurn()) return
         panel = null
+        // A long page first moves by most of a screen, and turns at its end.
+        if (book.target == sheetIndex.toFloat() && scroller?.step(dir, size.height * .85f / zoom.scale, book.animated) == true) return guard.turned(SystemClock.uptimeMillis())
         zoom.reset()
         if (book.turn(dir)) guard.turned(SystemClock.uptimeMillis())
     }
@@ -207,13 +222,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
         else -> 1
     }
     DisposableEffect(Unit) {
-        val bars = WindowCompat.getInsetsController(activity.window, view)
-        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        bars.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose {
-            bars.show(WindowInsetsCompat.Type.systemBars())
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
@@ -272,11 +281,27 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     val pictures = remember { mutableStateMapOf<String, ImageBitmap>() }
     val loading = remember { mutableMapOf<String, Job>() }
     val slotW = if (twoPages) size.width / 2 else size.width
-    fun keyOf(page: Page) = "${page.id}|${page.edit.hashCode()}|$slotW|${size.height}"
+    val longs = remember { mutableStateMapOf<String, LongPage>() }
+    fun keyOf(page: Page) = "${page.id}|${page.file}|${page.pdfPage}|${page.edit.hashCode()}|$slotW|${size.height}"
+    fun longKey(page: Page) = "${page.id}|${page.file}|${page.edit.hashCode()}|$size"
+    LaunchedEffect(sheetIndex, sheets, size) {
+        if (size == IntSize.Zero) return@LaunchedEffect
+        val near = listOf(sheetIndex, sheetIndex + 1, sheetIndex - 1).mapNotNull(sheets::getOrNull).filter { it.scrolls }
+        near.forEach { s ->
+            val page = s.pages[0]
+            val long = longs[longKey(page)] ?: app.renderer.long(app.library.uri(s.song, page.file), size.width, size.height, page.edit?.pen.orEmpty())
+            scrollerOf(s)?.let { if (it.max != (long.height - size.height).coerceAtLeast(0f)) it.fit(long.height - size.height)
+                if (page.id == placeId && placeDown > 0) { it.by(placeDown * it.max); placeDown = 0f }
+            }
+            longs[longKey(page)] = long
+        }
+        delay(Motion.PAGE + 100L)
+        longs.keys.retainAll(near.map { longKey(it.pages[0]) }.toSet())
+    }
     LaunchedEffect(sheetIndex, sheets, size, settings.batterySaver) {
         if (size == IntSize.Zero) return@LaunchedEffect
         val order = listOfNotNull(sheetIndex, sheetIndex + 1, (sheetIndex - 1).takeIf { !settings.batterySaver })
-        val near = order.mapNotNull { sheets.getOrNull(it) }.flatMap { s -> s.pages.map { s.song to it } }
+        val near = order.mapNotNull { sheets.getOrNull(it) }.filter { !it.scrolls }.flatMap { s -> s.pages.map { s.song to it } }
         val keep = near.map { keyOf(it.second) }.toSet()
         loading.keys.filter { it !in keep }.forEach { loading.remove(it)?.cancel() }
         near.forEach { (song, page) ->
@@ -292,26 +317,28 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     // After zooming, one sharper picture of this page only.
     var sharp by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
     LaunchedEffect(zoom.scale, sheet, size) {
-        if (!zoom.on || sheet == null || sheet.pages.size > 1) { sharp = null; return@LaunchedEffect }
+        if (!zoom.on || sheet == null || sheet.scrolls || sheet.pages.size > 1) { sharp = null; return@LaunchedEffect }
         delay(250)
         val page = sheet.pages[0]
         val k = zoom.scale.coerceAtMost(4096f / max(slotW, size.height))
         if (k > 1.2f) sharp = keyOf(page) to
             app.renderer.page(app.library.uri(sheet.song, page.file), page.pdfPage, page.edit, (slotW * k).toInt(), (size.height * k).toInt()).asImageBitmap()
     }
-    fun picture(s: Sheet, i: Int): ImageBitmap? {
+    fun picture(s: Sheet, i: Int): Picture? {
         val page = s.pages[i]
+        if (s.scrolls) return Picture(long = longs[longKey(page)], scroll = scrollerOf(s)?.y ?: 0f)
         val key = keyOf(page)
-        return sharp?.takeIf { it.first == key }?.second ?: pictures[key]
+        val image = sharp?.takeIf { it.first == key }?.second ?: pictures[key]
             ?: app.renderer.cachedThumb(app.library.uri(s.song, page.file), page.pdfPage, page.edit, THUMB_WIDTH)?.asImageBitmap()
+        return image?.let { Picture(it) }
     }
 
     // ---- timer ----
 
     val seconds = sheet?.song?.data?.timerSeconds ?: 60
     val timerRuns = settings.timer && !timerPaused && panel == null && still &&
-        !(isSetlist && sheet?.endsSong == true) && book.canTurn(1)
-    LaunchedEffect(timerRuns, book.target, seconds) {
+        (more || !(isSetlist && sheet?.endsSong == true) && book.canTurn(1))
+    LaunchedEffect(timerRuns, book.target, seconds, scroller?.goal) {
         timerShare.floatValue = 0f
         if (!timerRuns) return@LaunchedEffect
         val ticks = seconds * 4 / if (settings.halfPage) 2 else 1
@@ -323,7 +350,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
 
     val rules by rememberUpdatedState(
         TouchRules(
-            locked, !locked || settings.lockedZoom, settings.swipe, settings.edgeTaps, mayTurn = ::mayTurn,
+            locked, !locked || settings.lockedZoom, settings.swipe, settings.edgeTaps, mayTurn = ::mayTurn, scroll = scroller,
             turned = { guard.turned(SystemClock.uptimeMillis()); panel = null }, turn = ::turn,
             touched = { if (settings.timer && !controls) timerPaused = true },
             centreTap = { if (panel != null) panel = null else controls = !controls },
@@ -353,7 +380,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
 
         val recording by app.sound.recording.collectAsStateWithLifecycle()
         val playing by app.sound.playing.collectAsStateWithLifecycle()
-        val next = if (isSetlist && sheet?.endsSong == true) sheets.getOrNull(sheetIndex + 1)?.song?.title else null
+        val next = if (isSetlist && sheet?.endsSong == true && !more) sheets.getOrNull(sheetIndex + 1)?.song?.title else null
 
         if (settings.timer) ProgressLine({ timerShare.floatValue }, Modifier.align(Alignment.BottomCenter), Stage.background, Stage.accent, Dim.timerLine)
 
@@ -370,6 +397,16 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
                 color = Stage.text, style = Type.small,
             )
         }
+        // Two pages side by side ask which one.
+        val writeOn = sheet?.takeIf { onPen != null && !it.song.readOnly }?.pages.orEmpty().mapIndexed { i, page ->
+            MenuItem(if (i == 0) "Write on the left page" else "Write on the right page") {
+                placeDown = scroller?.let { if (it.max > 0) it.y / it.max else 0f } ?: 0f
+                onPen?.invoke(sheet!!.song, page, placeDown)
+            }
+        }
+        val pencil = @Composable {
+            if (writeOn.isNotEmpty()) MenuHost(writeOn) { open -> IconBtn(Icons.Edit, "Write on this page", { if (writeOn.size == 1) writeOn[0].onClick() else open() }, tint = Stage.text) }
+        }
         if (recording != null && !controls) Box(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(Dim.l)) { RecordDot(Stage.record) }
 
         val quick = tween<Float>(if (systemStill) 0 else Motion.QUICK)
@@ -379,7 +416,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
                 title = sheet?.song?.title.orEmpty(), detail = "Page $number of $total" + if (silent) ", silent" else "", silent = silent,
                 song = sheet?.song, playing = playing, recording = recording, brightnessOpen = panel == Panel.Brightness,
                 onClose = onClose, onBrightness = { panel = if (panel == Panel.Brightness) null else Panel.Brightness },
-                onListen = { panel = if (panel == Panel.Listen) null else Panel.Listen },
+                onListen = { panel = if (panel == Panel.Listen) null else Panel.Listen }, pencil = pencil,
             )
         }
         AnimatedVisibility(controls && !locked, Modifier.align(Alignment.BottomCenter), fadeIn(quick), fadeOut(quick)) {
@@ -388,7 +425,8 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
                 Tool(slim, "Stage lock", Icons.Lock) { locked = true; controls = false; panel = null; if (!settings.lockedZoom) zoom.reset() }
                 Tool(slim, "Turning", Icons.Turning) { panel = if (panel == Panel.Turning) null else Panel.Turning }
                 Tool(slim, "Rotation", Icons.Rotation) { panel = if (panel == Panel.Rotation) null else Panel.Rotation }
-                if (onEdit != null && sheet != null) Tool(slim, if (sheet.pages.first().isLyrics) "Edit lyrics" else "Edit page", Icons.Edit) { onEdit(sheet.song, sheet.pages.first()) }
+                if (!isSetlist && sheet != null) MenuHost(pdfMenu(sheet.song)) { open -> Tool(slim, "PDF", Icons.Pdf, open) }
+                if (onEdit != null && sheet != null) Tool(slim, if (sheet.pages.first().isLyrics) "Edit lyrics" else "Edit page", Icons.Gear) { onEdit(sheet.song, sheet.pages.first()) }
             }
         }
         val size2 = tween<androidx.compose.ui.unit.IntSize>(if (systemStill) 0 else Motion.QUICK)
@@ -413,13 +451,13 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
                     when (shown.value) {
                         Panel.Brightness -> BrightnessPanel(
                             settings,
-                            onClean = sheet?.takeIf { s -> onEdit != null && s.pages[0].pdfPage == null && (s.pages[0].edit?.mode ?: CleanMode.original) == CleanMode.original }
+                            onClean = sheet?.takeIf { s -> onEdit != null && !s.pages[0].isLyrics && s.pages[0].pdfPage == null && (s.pages[0].edit?.mode ?: CleanMode.original) == CleanMode.original }
                                 ?.let { s -> { onEdit?.invoke(s.song, s.pages[0]) } },
                         )
                         Panel.Listen -> ListenPanel(sheet?.song, playing)
                         Panel.Turning -> TurningPanel(settings, sheet?.song, tablet)
                         Panel.Rotation -> RotationPanel(sheet?.song)
-                        Panel.Songs -> SongsPanel(songs, sheet?.songIndex) { i -> sheets.indexOfFirst { it.songIndex == i }.takeIf { it >= 0 }?.let(book::jump); panel = null }
+                        Panel.Songs -> SongsPanel(songs, sheet?.songIndex) { i -> sheets.indexOfFirst { it.songIndex == i }.takeIf { it >= 0 }?.let { to -> scrollers.values.forEach { it.top() }; book.jump(to) }; panel = null }
                         null -> Unit
                     }
                 }
@@ -439,7 +477,7 @@ private fun Activity.setWindow(change: WindowManager.LayoutParams.() -> Unit) {
 @Composable
 private fun TopBar(
     slim: Boolean, title: String, detail: String, silent: Boolean, song: Song?, playing: NowPlaying?, recording: NowRecording?,
-    brightnessOpen: Boolean, onClose: () -> Unit, onBrightness: () -> Unit, onListen: () -> Unit,
+    brightnessOpen: Boolean, onClose: () -> Unit, onBrightness: () -> Unit, onListen: () -> Unit, pencil: @Composable () -> Unit,
 ) {
     val app = LocalApp.current
     Row(
@@ -471,6 +509,7 @@ private fun TopBar(
                 Text("Listen", color = Stage.onAccent, style = Type.segment)
             }
         }
+        pencil()
         IconBtn(Icons.Sun, "Brightness", onBrightness, tint = if (brightnessOpen) Stage.onAccent else Stage.text, fill = if (brightnessOpen) Stage.accent else Stage.background)
     }
 }

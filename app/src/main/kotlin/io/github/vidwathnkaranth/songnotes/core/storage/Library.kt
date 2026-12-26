@@ -1,5 +1,8 @@
 package io.github.vidwathnkaranth.songnotes.core.storage
 
+import io.github.vidwathnkaranth.songnotes.core.model.lyricPages
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -124,7 +127,7 @@ class Library(
             val songs = coroutineScope {
                 store.songFolders().map { folder -> async(Dispatchers.IO.limitedParallelism(6)) { load(folder) } }.awaitAll()
             }.filterNotNull()
-            publish(withUniqueIds(songs), store.loadSetlists(::say))
+            publish(inOrder(withUniqueIds(songs), store.loadOrder()), store.loadSetlists(::say))
         } catch (_: FileNotFoundException) {
             _state.value = LibraryState.NoFolder(lost = true)
         } catch (e: IOException) {
@@ -147,6 +150,20 @@ class Library(
             if (seen.add(song.id) || song.readOnly) song
             else song.copy(data = song.data.copy(id = newId())).also { store.saveSong(it) }
         }
+    }
+
+    /** The list of songs is always kept in the user's own order. New ones come last. */
+    private fun inOrder(songs: List<Song>, ids: List<String>): List<Song> {
+        val place = ids.withIndex().associate { it.value to it.index }
+        return songs.sortedWith(compareBy({ place[it.id] ?: Int.MAX_VALUE }, { it.data.added }))
+    }
+
+    fun reorder(ids: List<String>) {
+        if (store.readOnly) return say(READ_ONLY)
+        fun show() { _state.update { if (it is LibraryState.Ready) it.copy(songs = inOrder(it.songs, ids)) else it }; saveIndex() }
+        show()
+        // Shown again after saving, because a check of the folder may have just put the old order back.
+        write("The order could not be saved.") { store.saveOrder(ids); show() }
     }
 
     private fun publish(songs: List<Song>, setlists: List<Setlist>) {
@@ -250,10 +267,49 @@ class Library(
         val song = ready?.song(id) ?: return null
         return copying("Exporting “${song.title}”") {
             if (song.readOnly) throw IOException(READ_ONLY)
-            val folder = File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }
-            val file = File(folder, LibraryStore.safeName(song.title).ifEmpty { "Song" } + ".zip")
+            val file = exportFile(song, ".zip")
             file.outputStream().use { store.exportSong(song, it) }
-            FileProvider.getUriForFile(context, context.packageName + ".export", file)
+            shared(file)
+        }
+    }
+
+    private fun exportFile(song: Song, ext: String) =
+        File(File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }, LibraryStore.safeName(song.title).ifEmpty { "Song" } + ext)
+
+    private fun shared(file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".export", file)
+
+    /** All notes and lyrics as one PDF: a copy other apps may read, or written [to] the place the user chose. */
+    suspend fun exportPdf(id: String, to: Uri? = null): Uri? {
+        val song = ready?.song(id) ?: return null
+        return copying("Making the PDF") {
+            try {
+                val file = exportFile(song, ".pdf")
+                file.outputStream().buffered().use { out ->
+                    val pdf = PdfWriter(out)
+                    fun add(picture: Bitmap) {
+                        val jpeg = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+                        pdf.page(jpeg, picture.width, picture.height)
+                    }
+                    for (page in song.pages) try {
+                        if (page.scrolls && page.written) { renderer.printLong(uri(song, page.file), page.edit!!.pen, ::add); continue }
+                        val parts = if (page.scrolls) lyricPages(store.readLyrics(song, page.file)).indices.toList() else listOf(page.pdfPage)
+                        for (part in parts) add(renderer.print(uri(song, page.file), part, page.edit))
+                    } catch (e: FileNotFoundException) {
+                        throw Told("“${page.file.leaf()}” is missing from this song’s folder, so no PDF was made.", e)
+                    }
+                    pdf.finish()
+                }
+                if (to == null) shared(file) else {
+                    (context.contentResolver.openOutputStream(to, "wt") ?: throw IOException("No access")).use { out -> file.inputStream().use { it.copyTo(out) } }
+                    file.delete()
+                    say("The PDF is saved.")
+                    to
+                }
+            } catch (e: Exception) {
+                // Android made an empty file where the PDF should go.
+                if (to != null) runCatching { DocumentsContract.deleteDocument(context.contentResolver, to) }
+                throw if (e is IllegalArgumentException) IOException(e) else e
+            }
         }
     }
 
@@ -318,12 +374,14 @@ class Library(
     } ?: false
 
     /** Saves lyrics as pages, in place of the file [old] or after the last page. */
-    suspend fun saveLyrics(id: String, old: String?, text: String): Boolean = copying("Saving the lyrics") {
+    suspend fun saveLyrics(id: String, old: String?, text: String, scroll: Boolean): Boolean = copying("Saving the lyrics") {
         val song = ready?.song(id) ?: throw IOException("This song is no longer in the library.")
         if (song.readOnly) throw IOException(READ_ONLY)
-        replace(store.saveLyrics(song, old, text))
+        replace(store.saveLyrics(song, old, text, scroll))
         true
     } ?: false
+
+    fun scrollLyrics(id: String, file: String, scroll: Boolean) = edit(id) { store.scrollLyrics(it, file, scroll) }
 
     /** Null when the file is missing or cannot be read. */
     suspend fun lyrics(song: Song, file: String): String? = withContext(Dispatchers.IO) { runCatching { store.readLyrics(song, file) }.getOrNull() }

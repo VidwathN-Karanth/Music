@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.design
 
+import io.github.vidwathnkaranth.songnotes.core.model.PenColor
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -109,6 +110,14 @@ object Stage {
     val lyricMuted = Color(0xFF6F5F57)
     val lyricMark = Color(0x1A8C2030)
 
+    /** The pencil: dark colours only, so they can be read on every paper. */
+    fun inkOf(pen: PenColor) = when (pen) {
+        PenColor.black -> Color(0xFF17151A)
+        PenColor.red -> Color(0xFFB3141E)
+        PenColor.blue -> Color(0xFF1B3A8C)
+        PenColor.green -> Color(0xFF1B5E34)
+    }
+
     /** Dark pages: flips lightness and keeps the colour, so red ink stays red on black. */
     val nightFilter: ColorFilter = run {
         val r = -2 * .2126f; val g = -2 * .7152f; val b = -2 * .0722f
@@ -131,6 +140,10 @@ object Dim {
     val xl = 24.dp
     val xxl = 32.dp
     val huge = 48.dp
+
+    /** A held card gets this much smaller on each side, and the cards sway this far. */
+    val shrink = 3.dp
+    val sway = 1.5.dp
 
     val touch = 48.dp
     val field = 48.dp
@@ -194,6 +207,7 @@ object Motion {
     const val QUICK = 180
     const val SCREEN = 220
     const val PAGE = 280
+    const val SWAY = 140
 }
 
 @OptIn(ExperimentalTextApi::class)

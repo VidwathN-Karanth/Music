@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.model
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -7,8 +8,13 @@ import kotlinx.serialization.json.Json
 /**
  * Newest file format this build understands. Anything newer opens read-only.
  * 2 added lyrics, video links, music links and what shows in setlists, 3 the song's own picture. An older app would drop them on its next save.
+ * 4 added lyrics as one page that scrolls down. An older app would show only their beginning, so only songs that have them are written as 4.
+ * 5 added writing on pages, for the same reason only in songs that have some.
  */
-const val SCHEMA_VERSION = 3
+const val SCHEMA_VERSION = 5
+
+/** What everything else is written as, so an older app can still change it. */
+const val PLAIN_VERSION = 3
 
 @OptIn(ExperimentalSerializationApi::class)
 val FileJson = Json {
@@ -19,12 +25,16 @@ val FileJson = Json {
 }
 
 @Serializable
-data class LibraryFile(val schemaVersion: Int = SCHEMA_VERSION, val id: String)
+data class LibraryFile(
+    val schemaVersion: Int = PLAIN_VERSION, val id: String,
+    /** Ids of songs in the user's own order. A song that is not here comes after them, oldest first. */
+    val order: List<String> = emptyList(),
+)
 
 /** The contents of `song.json`. The position in [pages] is the page order; nothing else decides it. */
 @Serializable
 data class SongFile(
-    val schemaVersion: Int = SCHEMA_VERSION,
+    val schemaVersion: Int = PLAIN_VERSION,
     val id: String,
     val title: String,
     val tags: List<String> = emptyList(),
@@ -41,13 +51,52 @@ data class SongFile(
     /** The user's own picture for the cover, a file in the song's folder. Null shows the drawn one. */
     val picture: String? = null,
 ) {
+    /** The oldest format that can hold this song. */
+    val needs get() = if (pages.any { it.written }) 5 else if (pages.any { it.scrolls }) 4 else PLAIN_VERSION
     companion object { const val INHERIT = "inherit" }
 }
 
-/** [pdfPage] counts from 0 inside a PDF, or inside lyrics too long for one page. */
+/** [pdfPage] counts from 0 inside a PDF, or inside lyrics too long for one page. Lyrics without it are one long page that scrolls down. */
 @Serializable
 data class Page(val id: String, val file: String, val pdfPage: Int? = null, val edit: Edit? = null) {
     val isLyrics get() = file.isLyrics()
+    val scrolls get() = isLyrics && pdfPage == null
+    val written get() = edit?.pen.orEmpty().isNotEmpty()
+    fun with(pen: List<PenStroke>) = copy(edit = (edit ?: Edit()).copy(pen = pen).takeIf { !it.isNothing })
+}
+
+/** Names are written to `song.json` as they are, so never rename them. */
+@Suppress("EnumEntryName")
+@Serializable
+enum class PenColor { black, red, blue, green }
+
+/**
+ * One line written on a page. [width] is a fraction of the longer side of the original picture.
+ * [points] holds x and y in ten-thousandths of the original's width and height, each counted from the point before, which keeps the file small.
+ * On lyrics that scroll down everything is counted in page widths, because their length can change.
+ */
+@Serializable
+data class PenStroke(val color: PenColor, val width: Float, val points: String) {
+    /** x, y, x, y and so on, as fractions of the page. Anything unreadable is left out. */
+    fun xy(): FloatArray {
+        val n = points.split(' ').mapNotNull { it.toIntOrNull() }
+        val out = FloatArray(n.size / 2 * 2)
+        var x = 0L; var y = 0L
+        for (i in 0 until out.size step 2) { x += n[i]; y += n[i + 1]; out[i] = x / STEPS; out[i + 1] = y / STEPS }
+        return out
+    }
+
+    companion object {
+        private const val STEPS = 10_000f
+
+        fun of(color: PenColor, width: Float, xy: List<Float>): PenStroke {
+            var x = 0; var y = 0
+            return PenStroke(color, width, xy.chunked(2).joinToString(" ") { (a, b) ->
+                val nx = (a * STEPS).roundToInt(); val ny = (b * STEPS).roundToInt()
+                "${nx - x} ${ny - y}".also { x = nx; y = ny }
+            })
+        }
+    }
 }
 
 /**
@@ -57,6 +106,7 @@ data class Page(val id: String, val file: String, val pdfPage: Int? = null, val 
  * [black] and [white] are the points that become pure black and pure white.
  * [restore] holds brush strokes: brush radius followed by x, y pairs, all as fractions of the
  * original picture (the radius is a fraction of its longer side).
+ * [pen] is what the user wrote on the page. It is drawn last, so cropping and cleaning never change it.
  */
 @Serializable
 data class Edit(
@@ -66,11 +116,12 @@ data class Edit(
     val black: Float = mode.black,
     val white: Float = mode.white,
     val restore: List<List<Float>> = emptyList(),
+    val pen: List<PenStroke> = emptyList(),
 ) {
     val isNothing get() = this == Edit()
     /** False when the numbers cannot belong to a page, as in a damaged file. */
     val isSound get() = (corners == null || corners.size == 4 && corners.all { it.size == 2 && it.all { n -> n in 0f..1f } }) && rotation in -3600f..3600f &&
-        restore.all { it.size % 2 == 1 && it.all { n -> n in -100f..100f } }
+        restore.all { it.size % 2 == 1 && it.all { n -> n in -100f..100f } } && pen.all { it.width in 0f..1f }
 }
 
 /** Names are written to `song.json` as they are, so never rename them. */
@@ -106,7 +157,7 @@ data class Shows(val order: List<String> = emptyList(), val hidden: Set<String> 
 
 @Serializable
 data class SetlistFile(
-    val schemaVersion: Int = SCHEMA_VERSION,
+    val schemaVersion: Int = PLAIN_VERSION,
     val id: String,
     val title: String,
     val date: String? = null,

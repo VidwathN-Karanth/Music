@@ -1,5 +1,29 @@
 package io.github.vidwathnkaranth.songnotes.feature.library
 
+import sh.calvin.reorderable.rememberReorderableLazyListState
+import sh.calvin.reorderable.rememberReorderableLazyGridState
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.ReorderableCollectionItemScope
+import kotlinx.coroutines.launch
+import io.github.vidwathnkaranth.songnotes.feature.song.moved
+import io.github.vidwathnkaranth.songnotes.core.storage.Library
+import io.github.vidwathnkaranth.songnotes.core.design.Motion
+import io.github.vidwathnkaranth.songnotes.core.design.LocalStillMotion
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.MutableState
 import io.github.vidwathnkaranth.songnotes.core.quiet.rememberNeeds
 import io.github.vidwathnkaranth.songnotes.core.quiet.Need
@@ -29,7 +53,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -103,6 +126,8 @@ fun arrange(songs: List<Song>, query: String, sort: Sort, opened: Map<String, Lo
     val byTitle = compareBy<Song> { it.title.lowercase() }
     return found.sortedWith(
         when (sort) {
+            // The library keeps its songs in the user's own order, and sorting equals changes nothing.
+            Sort.Custom -> Comparator { _, _ -> 0 }
             Sort.Title -> byTitle
             Sort.Added -> compareByDescending<Song> { it.data.added }.then(byTitle)
             Sort.Opened -> compareByDescending<Song> { maxOf(opened[it.id] ?: 0, it.data.added) }.then(byTitle)
@@ -124,11 +149,19 @@ fun HomeScreen(
     var onSetlists by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf(settings.query) }
+    // Every start of the app begins with the user's own order. Only a library that is still empty shows the newest song first.
+    var sort by rememberSaveable { mutableStateOf(if (library.songs.isEmpty()) Sort.Added else Sort.Custom) }
+    val scope = rememberCoroutineScope()
+    // On a phone the two lists lie side by side, and a swipe or a tab slides from one to the other.
+    val sections = rememberPagerState { 2 }
+    val still = LocalStillMotion.current
+    fun show(section: Int) { scope.launch { if (still) sections.scrollToPage(section) else sections.animateScrollToPage(section) } }
     val expanded = LocalConfiguration.current.screenWidthDp >= Dim.expanded.value
-    val songs = remember(library.songs, query, settings.sort, settings.opened) { arrange(library.songs, query, settings.sort, settings.opened) }
+    val songs = remember(library.songs, query, sort, settings.opened) { arrange(library.songs, query, sort, settings.opened) }
+    val holding = rememberHolding(songs, movable = sort == Sort.Custom && query.isBlank())
     val setlists = remember(library.setlists) { library.setlists.sortedWith(compareBy(nullsLast()) { it.data.date }) }
     // A setlist that was just made is the one to look at.
-    LaunchedEffect(made.value) { made.value?.let { onSetlists = true; picked = it; made.value = null } }
+    LaunchedEffect(made.value) { made.value?.let { onSetlists = true; picked = it; made.value = null; if (!expanded) show(1) } }
     fun search(text: String) { query = text; app.settings.update { it.copy(query = text) } }
     val pickSong = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) onImportSong(uri) }
     val export = rememberExport()
@@ -140,14 +173,26 @@ fun HomeScreen(
         Row(Modifier.fillMaxSize().statusBarsPadding()) {
             Column(Modifier.width(Dim.listPane).fillMaxHeight().padding(horizontal = Dim.xl).navigationBarsPadding().padding(top = Dim.l, bottom = Dim.xl)) {
                 Header(onSettings)
-                Segments(listOf(false to "Library", true to "Setlists"), onSetlists, { onSetlists = it; picked = null }, Modifier.padding(vertical = Dim.m))
-                PermissionCard(settings)
-                if (!onSetlists) TextInput(query, ::search, "Search songs and tags", Modifier.padding(top = Dim.s), icon = Icons.Search, shape = Shapes.pill)
-                LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m)) {
+                val top = @Composable {
+                    Column {
+                        Segments(listOf(false to "Library", true to "Setlists"), onSetlists, { onSetlists = it; picked = null }, Modifier.padding(vertical = Dim.m))
+                        PermissionCard(settings)
+                        if (!onSetlists) TextInput(query, ::search, "Search songs and tags", Modifier.padding(top = Dim.s), icon = Icons.Search, shape = Shapes.pill)
+                    }
+                }
+                // A phone held wide has no room for this and the songs, so there it scrolls away with them.
+                val short = LocalConfiguration.current.screenHeightDp < Dim.medium.value
+                if (!short) top()
+                val list = rememberLazyListState()
+                val drag = rememberReorderableLazyListState(list) { from, to -> holding.move(from.key, to.key) }
+                LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m), list) {
+                    if (short) item("top") { top() }
                     if (onSetlists) {
-                        items(setlists, { it.id }, { 1 }) { s -> PaneRow(null, s.title, setlistLine(s), s.id == shownSetlist) { picked = s.id } }
+                        items(setlists, { it.id }, { 1 }) { s -> PaneRow(null, s.title, setlistLine(s), s.id == shownSetlist, Modifier.clickable(role = Role.Button) { picked = s.id }) }
                     } else {
-                        items(songs, { it.id }, { 0 }) { s -> MenuHost(songMenu(s, export)) { hold -> PaneRow(s, s.title, s.summary(), s.id == shownSong, hold) { picked = s.id } } }
+                        itemsIndexed(holding.songs, { _, s -> s.id }, { _, _ -> 0 }) { i, s ->
+                            ReorderableItem(drag, s.id) { HoldSong(holding, s, i, export, { picked = s.id }) { PaneRow(s, s.title, s.summary(), s.id == shownSong, it) } }
+                        }
                     }
                     if (!onSetlists && songs.isEmpty()) item { NoSongs(query) }
                     if (onSetlists && setlists.isEmpty()) item { NoSetlists() }
@@ -159,21 +204,27 @@ fun HomeScreen(
             Box(Modifier.weight(1f).fillMaxHeight()) { detail(shownSong, shownSetlist) }
         }
     } else {
+        LaunchedEffect(sections.settledPage) { onSetlists = sections.settledPage == 1 }
+        val setlistsOpen = sections.currentPage == 1
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize().padding(top = Dim.s)) {
                     Box(Modifier.padding(horizontal = Dim.gutter)) { Header(onSettings) }
                     Staff(Modifier.fillMaxWidth().height(Dim.staffHead))
-                    if (onSetlists) SetlistList(setlists, onSetlist)
-                    else SongGrid(songs, library.songs.size, query, ::search, settings, export, onSong)
+                    HorizontalPager(sections, Modifier.weight(1f), beyondViewportPageCount = 1) { section ->
+                        Column(Modifier.fillMaxSize()) {
+                            if (section == 1) SetlistList(setlists, onSetlist)
+                            else SongGrid(holding, library.songs.size, query, ::search, sort, { sort = it }, settings, export, onSong)
+                        }
+                    }
                 }
                 val fab = Modifier.align(Alignment.BottomEnd).padding(Dim.gutter)
-                if (onSetlists) Fab("New setlist", fab, onNewSetlist)
+                if (setlistsOpen) Fab("New setlist", fab, onNewSetlist)
                 else MenuHost(sources, fab) { AddSong(it) }
             }
             Row(Modifier.fillMaxWidth().background(Ui.c.card.copy(alpha = .6f)).overline().navigationBarsPadding().height(Dim.navBar)) {
-                NavItem("Library", Icons.Library, !onSetlists, Modifier.weight(1f)) { onSetlists = false }
-                NavItem("Setlists", Icons.Setlists, onSetlists, Modifier.weight(1f)) { onSetlists = true }
+                NavItem("Library", Icons.Library, !setlistsOpen, Modifier.weight(1f)) { show(0) }
+                NavItem("Setlists", Icons.Setlists, setlistsOpen, Modifier.weight(1f)) { show(1) }
             }
         }
     }
@@ -186,12 +237,70 @@ private fun Header(onSettings: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrang
     IconBtn(Icons.Settings, "Settings", onSettings, flushEnd)
 }
 
-private fun songMenu(song: Song, export: (Song) -> Unit) = listOf(MenuItem("Export song") { export(song) })
+/** The songs on screen while a finger moves them. Every card sways until the finger lifts. */
+private class Holding(private val library: Library) {
+    var songs by mutableStateOf(emptyList<Song>())
+    var movable by mutableStateOf(false)
+    var held by mutableStateOf<String?>(null)
+    val sway = Animatable(0f)
+    private var moved = false
+
+    fun start(id: String) { held = id; moved = false }
+    fun move(from: Any, to: Any) {
+        songs = songs.moved(songs.indexOfFirst { it.id == from }, songs.indexOfFirst { it.id == to })
+        moved = true
+    }
+    /** False when the song never left its place. */
+    fun drop(): Boolean { held = null; if (moved) save(); return moved }
+    fun step(at: Int, by: Int) { songs = songs.moved(at, at + by); save() }
+    private fun save() = library.reorder(songs.map { it.id })
+}
 
 @Composable
-private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (String) -> Unit, settings: Settings, export: (Song) -> Unit, onSong: (String) -> Unit) {
+private fun rememberHolding(songs: List<Song>, movable: Boolean): Holding {
+    val library = LocalApp.current.library
+    // One object for as long as the screen lives: a finger that is down keeps the one it started with.
+    val h = remember { Holding(library).also { it.songs = songs } }
+    LaunchedEffect(songs) { h.songs = songs }
+    SideEffect { h.movable = movable }
+    val swaying = h.held != null && !LocalStillMotion.current
+    LaunchedEffect(swaying) {
+        val swing = tween<Float>(Motion.SWAY, easing = LinearEasing)
+        if (swaying) while (true) { h.sway.animateTo(1f, swing); h.sway.animateTo(-1f, swing) } else h.sway.animateTo(0f, swing)
+    }
+    return h
+}
+
+/** Holding a song makes it a little smaller. Drag it to another place, or let go for the menu. In the other orders holding only opens the menu. */
+@Composable
+private fun ReorderableCollectionItemScope.HoldSong(h: Holding, song: Song, at: Int, export: (Song) -> Unit, onOpen: () -> Unit, card: @Composable (Modifier) -> Unit) {
+    val menu = listOfNotNull(
+        MenuItem("Export song") { export(song) },
+        MenuItem("Move earlier") { h.step(at, -1) }.takeIf { h.movable && at > 0 },
+        MenuItem("Move later") { h.step(at, 1) }.takeIf { h.movable && at < h.songs.lastIndex },
+    )
+    val press by animateFloatAsState(if (h.held == song.id) 1f else 0f, tween(Motion.QUICK))
+    val touch = LocalHapticFeedback.current
+    MenuHost(menu) { open ->
+        val hold = if (h.movable) Modifier.longPressDraggableHandle(
+            onDragStarted = { touch.performHapticFeedback(HapticFeedbackType.LongPress); h.start(song.id) }, onDragStopped = { if (!h.drop()) open() },
+            // The finger that lifts after holding also counts as a tap, which must not open the song.
+        ).clickable(role = Role.Button) { if (h.held == null) onOpen() }.semantics { onLongClick("Move or export") { open(); true } }
+        else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Export song", onLongClick = open, onClick = onOpen)
+        card(Modifier.graphicsLayer {
+            val small = 1 - 2 * Dim.shrink.toPx() * press / size.width
+            scaleX = small; scaleY = small
+            translationX = h.sway.value * Dim.sway.toPx() * (1 - press) * if (at % 2 == 0) 1 else -1
+        }.clip(Shapes.page).then(hold))
+    }
+}
+
+@Composable
+private fun SongGrid(holding: Holding, total: Int, query: String, onQuery: (String) -> Unit, sort: Sort, onSort: (Sort) -> Unit, settings: Settings, export: (Song) -> Unit, onSong: (String) -> Unit) {
     val app = LocalApp.current
+    val songs = holding.songs
     val state = rememberLazyGridState(settings.scrollItem, settings.scrollOffset)
+    val drag = rememberReorderableLazyGridState(state) { from, to -> holding.move(from.key, to.key) }
     // Remembers the place even after the app was closed.
     val save = { app.settings.update { it.copy(scrollItem = state.firstVisibleItemIndex, scrollOffset = state.firstVisibleItemScrollOffset) } }
     LifecycleStartEffect(Unit) { onStopOrDispose { save() } }
@@ -203,9 +312,9 @@ private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (Str
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = Dim.gutter), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(if (songs.size == total) count(total, "song") else "${songs.size} of ${count(total, "song")}", color = Ui.c.muted, style = Type.small)
-            MenuHost(Sort.entries.map { s -> MenuItem(s.label) { app.settings.update { it.copy(sort = s) } } }) { open ->
+            MenuHost(Sort.entries.map { s -> MenuItem(s.label) { onSort(s) } }) { open ->
                 Row(Modifier.heightIn(min = Dim.touch).clip(Shapes.row).clickable(onClickLabel = "Change the order", role = Role.Button, onClick = open).padding(horizontal = Dim.xs), Arrangement.spacedBy(Dim.xs), Alignment.CenterVertically) {
-                    Text(settings.sort.label, color = Ui.c.text, style = Type.small)
+                    Text(sort.label, color = Ui.c.text, style = Type.small)
                     Icon(Icons.Down, null, Modifier.size(Dim.dot), Ui.c.text)
                 }
             }
@@ -216,15 +325,15 @@ private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (Str
         horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalArrangement = Arrangement.spacedBy(Dim.gutter),
     ) {
         if (songs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { NoSongs(query) }
-        items(songs, { it.id }, contentType = { 0 }) { song ->
-            MenuHost(songMenu(song, export)) { hold ->
-                Column(
-                    Modifier.fillMaxWidth().clip(Shapes.page).combinedClickable(role = Role.Button, onLongClickLabel = "Export song", onLongClick = hold) { onSong(song.id) }.padding(bottom = Dim.xs),
-                ) {
-                    Cover(song, Modifier.fillMaxWidth().height(Dim.songCard))
-                    Spacer(Modifier.height(Dim.s))
-                    Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(song.summary(), color = Ui.c.muted, style = Type.small)
+        itemsIndexed(songs, { _, s -> s.id }, contentType = { _, _ -> 0 }) { i, song ->
+            ReorderableItem(drag, song.id) {
+                HoldSong(holding, song, i, export, { onSong(song.id) }) { hold ->
+                    Column(hold.fillMaxWidth().padding(bottom = Dim.xs)) {
+                        Cover(song, Modifier.fillMaxWidth().height(Dim.songCard))
+                        Spacer(Modifier.height(Dim.s))
+                        Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(song.summary(), color = Ui.c.muted, style = Type.small)
+                    }
                 }
             }
         }
@@ -261,9 +370,8 @@ private fun SetlistList(setlists: List<Setlist>, onSetlist: (String) -> Unit) {
 private fun setlistLine(s: Setlist) = listOfNotNull(setlistDate(s.data.date), count(s.data.songs.size, "song")).joinToString(", ")
 
 @Composable
-private fun PaneRow(song: Song?, title: String, detail: String, on: Boolean, onHold: (() -> Unit)? = null, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Shapes.cover).background(if (on) Ui.c.card else Color.Transparent).semantics { selected = on }
-        .combinedClickable(onLongClickLabel = "Export song".takeIf { onHold != null }, onLongClick = onHold, onClick = onClick).padding(Dim.s),
+private fun PaneRow(song: Song?, title: String, detail: String, on: Boolean, touch: Modifier) = Row(
+    Modifier.fillMaxWidth().clip(Shapes.cover).background(if (on) Ui.c.card else Color.Transparent).semantics { selected = on }.then(touch).padding(Dim.s),
     Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
 ) {
     if (song != null) Cover(song, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) else Medal(Icons.Setlists)

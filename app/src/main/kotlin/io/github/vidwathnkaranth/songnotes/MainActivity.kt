@@ -1,5 +1,9 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.feature.reader.PenScreen
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
 import io.github.vidwathnkaranth.songnotes.feature.welcome.PermissionsScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.LyricsScreen
 import io.github.vidwathnkaranth.songnotes.core.model.shownWith
@@ -44,7 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,6 +122,8 @@ sealed interface Route : NavKey {
     @Serializable data class Reader(val song: String? = null, val setlist: String? = null, val page: String? = null, val place: Int = 0) : Route
     /** Lyrics in [file], or new ones, from a website when [web]. */
     @Serializable data class Lyrics(val song: String, val file: String? = null, val web: Boolean = false) : Route
+    /** Writing on a page. [share] is how far down a long page is. */
+    @Serializable data class Pen(val song: String, val page: String, val share: Float = 0f) : Route
     @Serializable data class Editor(val song: String, val page: String) : Route
     @Serializable data object Settings : Route
     @Serializable data object Trash : Route
@@ -193,9 +198,19 @@ private fun Root(activity: MainActivity) {
     val dark = isDark(settings.look)
     val state by app.library.state.collectAsStateWithLifecycle()
     val stack = rememberSaveable(saver = stackSaver) { mutableStateListOf<Route>(Route.Home) }
-    SideEffect {
+    val full = stack.lastOrNull().let { it is Route.Reader || it is Route.Pen }
+    val lightIcons = dark || full
+    // Decided in one place, because two full screens replacing each other would switch the bars on and off in the wrong order.
+    LaunchedEffect(full) {
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).run {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (full) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    // Again after every turn of the phone, because Android then goes back to its own colour for the clock.
+    LaunchedEffect(lightIcons, LocalConfiguration.current) {
         val clear = Color.Transparent.toArgb()
-        val style = if (dark || stack.lastOrNull() is Route.Reader) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        val style = if (lightIcons) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
         activity.enableEdgeToEdge(style, style)
     }
     AppTheme(dark) {
@@ -228,7 +243,7 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
 
     val shared by activity.shared.collectAsStateWithLifecycle()
     // Never over the notes: what arrives during a song opens after it.
-    val reading = stack.last() is Route.Reader
+    val reading = stack.last().let { it is Route.Reader || it is Route.Pen }
     LaunchedEffect(shared, reading) {
         if (shared.isEmpty() || reading) return@LaunchedEffect
         val song = shared.singleOrNull()?.takeIf { "zip" in "${activity.sharedType} ${activity.contentResolver.getType(it)}" }
@@ -314,7 +329,13 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
                     if (r.setlist != null) list?.data?.songs.orEmpty().mapNotNull { id -> library.song(id)?.shownWith(list?.data?.shows?.get(id)) } else listOfNotNull(r.song?.let(library::song))
                 }
                 val start = list?.data?.songs.orEmpty().take(r.place).count { library.song(it) != null }
-                ReaderScreen(songs, r.setlist != null, start, r.page, { back(r) }, onEdit = if (r.setlist == null) ::edit else null)
+                ReaderScreen(songs, r.setlist != null, start, r.page, { back(r) }, onEdit = if (r.setlist == null) ::edit else null,
+                    onPen = if (r.setlist == null) { song, page, share -> open(Route.Pen(song.id, page.id, share)) } else null)
+            }
+            entry<Route.Pen> { r ->
+                val song = library.song(r.song)
+                val page = song?.pages?.find { it.id == r.page }
+                if (song != null && page != null) PenScreen(song, page, r.share) { back(r) } else Gone { back(r) }
             }
             entry<Route.Editor> { r ->
                 val song = library.song(r.song)

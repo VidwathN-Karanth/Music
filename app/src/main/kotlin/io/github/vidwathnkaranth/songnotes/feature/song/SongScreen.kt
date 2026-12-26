@@ -156,6 +156,7 @@ fun SongScreen(
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Page?>(null) }
+    var reshaping by remember { mutableStateOf<Page?>(null) }
     var renaming by remember { mutableStateOf<AudioTrack?>(null) }
     var dropping by remember { mutableStateOf<AudioTrack?>(null) }
     // The link being added or renamed. A new one has no address yet.
@@ -221,8 +222,13 @@ fun SongScreen(
     val pageHeight = if (wide) Dim.pageCardWide else Dim.pageCardSmall
     val edge = if (wide) Dim.xxl else Dim.gutter
     val export = rememberExport()
-    val menu = listOf(MenuItem("Title and tags") { editing = true }, MenuItem("Export song") { export(song) }, MenuItem("Delete song") { deleting = true })
     val locked = song.readOnly
+    val choosePicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val menu = listOfNotNull(
+        MenuItem("Title and tags") { editing = true },
+        MenuItem(if (song.data.picture == null) "Add song picture" else "Change song picture", onClick = choosePicture).takeIf { !locked },
+        MenuItem("Remove song picture") { scope.launch { app.library.setPicture(song.id, null) } }.takeIf { !locked && song.data.picture != null },
+    ) + pdfMenu(song) + MenuItem("Export song") { export(song) } + MenuItem("Delete song") { deleting = true }
 
     // The dark cover reaches up behind the clock. Dark clock digits could not be read on it, so in the light look it starts lower.
     val behindClock = !wide && Ui.c.dark
@@ -234,15 +240,6 @@ fun SongScreen(
     fun lifted() = scrolled(notesList) + (scrolled(listenList) - scrolled(notesList)) * along()
 
     @Composable
-    fun PictureButton(tint: Color, fill: Color = Color.Transparent) {
-        if (locked) return
-        val choose = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-        MenuHost(listOf(MenuItem("Change picture", onClick = choose), MenuItem("Remove picture") { scope.launch { app.library.setPicture(song.id, null) } })) { open ->
-            IconBtn(Icons.Photos, "Song picture", if (song.data.picture == null) choose else open, tint = tint, fill = fill)
-        }
-    }
-
-    @Composable
     fun Head() = Column {
         if (!wide) Box(Modifier.bleed(edge).heightIn(min = Dim.songHead)) {
             Cover(song, Modifier.matchParentSize().meltDown(), RectangleShape, head = true)
@@ -251,10 +248,7 @@ fun SongScreen(
                     if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack, tint = CoverInk.cream, fill = Stage.background.copy(alpha = .4f))
                     // Dark behind the buttons, because a note or a bright picture can lie right under them.
                     val dim = Stage.background.copy(alpha = .4f)
-                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.s)) {
-                        PictureButton(CoverInk.cream, dim)
-                        MenuHost(menu) { IconBtn(Icons.More, "More options", it, tint = CoverInk.cream, fill = dim) }
-                    }
+                    MenuHost(menu) { IconBtn(Icons.More, "More options", it, tint = CoverInk.cream, fill = dim) }
                 }
             }
             ScreenTitle(song.title, Modifier.align(Alignment.BottomStart).padding(start = edge, end = edge, top = Dim.titleDrop))
@@ -262,7 +256,6 @@ fun SongScreen(
             Cover(song, Modifier.fillMaxWidth().height(Dim.songCard), head = true)
             Row(Modifier.padding(top = Dim.m), verticalAlignment = Alignment.CenterVertically) {
                 ScreenTitle(song.title, Modifier.weight(1f))
-                PictureButton(Ui.c.text)
                 MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
                 MainButton("Open notes", { onRead(null) }, Modifier.padding(start = Dim.m), enabled = pages.isNotEmpty())
             }
@@ -287,9 +280,12 @@ fun SongScreen(
         }
         itemsIndexed(pages, { _, p -> p.id }, contentType = { _, _ -> "page" }) { i, page ->
             PageCell(
-                drag, page.id, i + 1, pages.size, pageHeight, app.library.uri(song, page.file), page.pdfPage, page.edit, note = null,
-                menu = listOf(
+                drag, page.id, i + 1, pages.size, pageHeight, app.library.uri(song, page.file), page.pdfPage, page.edit, note = if (page.scrolls) "Scrolls down" else null,
+                menu = listOfNotNull(
                     MenuItem(if (page.isLyrics) "Edit lyrics" else "Edit page") { onEditPage(page) },
+                    MenuItem(if (page.scrolls) "Split into pages" else "Make a scroll-down PDF") {
+                        if (pages.any { it.file == page.file && it.written }) reshaping = page else app.library.scrollLyrics(song.id, page.file, !page.scrolls)
+                    }.takeIf { page.isLyrics },
                     MenuItem(if (page.isLyrics) "Remove lyrics" else "Remove page") { removing = page },
                 ),
                 onOpen = { onRead(page.id) }, onMove = { by -> savePages(pages.moved(i, i + by)) }, onDropped = { savePages(pages) },
@@ -411,12 +407,18 @@ fun SongScreen(
         "Delete “${song.title}”?", "The song, its pages and its recordings go to the trash for ${LibraryStore.TRASH_DAYS} days. Setlists skip it.",
         "Delete", { deleting = false; onDeleted(); app.library.deleteSong(song.id) }, { deleting = false },
     )
+    reshaping?.let { page ->
+        Ask("Remove your writing?", "The lines move to other places, so what you wrote on these lyrics with the pencil can’t stay.", "Go on", {
+            reshaping = null; app.library.scrollLyrics(song.id, page.file, !page.scrolls)
+        }, { reshaping = null })
+    }
     removing?.let { page ->
         // Long lyrics are several pages of one text, so they go together.
         val gone = if (page.isLyrics) song.pages.filter { it.file == page.file }.map { it.id }.toSet() else setOf(page.id)
         val text = if (page.isLyrics) "They go to the trash for ${LibraryStore.TRASH_DAYS} days."
         else "Its file goes to the trash for ${LibraryStore.TRASH_DAYS} days, unless another page still uses it."
-        Ask(if (page.isLyrics) "Remove these lyrics?" else "Remove this page?", text, "Remove", {
+        val ink = if (song.pages.any { it.id in gone && it.written }) " What you wrote on it with the pencil can’t be brought back." else ""
+        Ask(if (page.isLyrics) "Remove these lyrics?" else "Remove this page?", text + ink, "Remove", {
             removing = null; app.library.removePages(song.id, gone)
         }, { removing = null })
     }

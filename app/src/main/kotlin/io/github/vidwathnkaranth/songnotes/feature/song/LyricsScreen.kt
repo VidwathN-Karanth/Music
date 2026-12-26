@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
+import io.github.vidwathnkaranth.songnotes.core.design.Segments
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -83,8 +84,13 @@ fun LyricsScreen(song: Song, file: String?, web: Boolean, onClose: () -> Unit) {
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     // What is in the song now, to know whether leaving loses anything. Null until it has been read.
     var saved by rememberSaveable { mutableStateOf(if (file == null) "" else null) }
+    val scrolled = remember { file != null && song.pages.any { it.file == file && it.scrolls } }
+    // Lyrics from a website scroll down unless the user wants pages.
+    var scrolls by rememberSaveable { mutableStateOf(scrolled || web && file == null) }
     var busy by remember { mutableStateOf(false) }
     var leaving by rememberSaveable { mutableStateOf(false) }
+    val written = remember { song.pages.filter { it.file == file }.takeIf { old -> old.any { it.written } }?.size ?: 0 }
+    var losing by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(file) {
         if (file != null && saved == null) {
@@ -103,9 +109,9 @@ fun LyricsScreen(song: Song, file: String?, web: Boolean, onClose: () -> Unit) {
     fun save() {
         if (busy) return
         busy = true
-        scope.launch { if (app.library.saveLyrics(song.id, file, text.text.trim())) onClose() else busy = false }
+        scope.launch { if (app.library.saveLyrics(song.id, file, text.text.trim(), scrolls)) onClose() else busy = false }
     }
-    fun leave() { if (saved != null && text.text != saved) leaving = true else onClose() }
+    fun leave() { if (saved != null && (text.text != saved || file != null && scrolls != scrolled)) leaving = true else onClose() }
     BackHandler { leave() }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
@@ -117,7 +123,7 @@ fun LyricsScreen(song: Song, file: String?, web: Boolean, onClose: () -> Unit) {
                     Text("Web address", color = Ui.c.muted, style = Type.small)
                     TextInput(address, { address = it }, "Paste the link here", icon = Icons.Link, keyboard = KeyboardType.Uri, capitals = KeyboardCapitalization.None)
                     if (text.text.isBlank() || address != from) MainButton(if (busy) "Getting the lyrics" else "Get the lyrics", ::get, Modifier.fillMaxWidth(), enabled = address.isNotBlank() && !busy)
-                    problem?.let { Text(it, color = Ui.c.text, style = Type.body) }
+                    problem?.let { Text(it, color = Ui.c.record, style = Type.body) }
                 }
                 if (writing) {
                     if (web && file == null) Section(if (text.text.isBlank()) "Paste the text" else "Check the text")
@@ -125,20 +131,26 @@ fun LyricsScreen(song: Song, file: String?, web: Boolean, onClose: () -> Unit) {
                     Text(
                         when {
                             text.text.isBlank() -> "Tap the paper, then type or paste the lyrics."
-                            parts > 1 -> "Tap to change it, or remove lines that aren’t lyrics. It fills $parts pages."
+                            parts > 1 && !scrolls -> "Tap to change it, or remove lines that aren’t lyrics. It fills $parts pages."
                             else -> "Tap to change it, or remove lines that aren’t lyrics."
                         },
                         color = Ui.c.muted, style = Type.small,
                     )
+                    if (web || file != null) {
+                        Text("In the notes, show them as", color = Ui.c.muted, style = Type.small)
+                        Segments(listOf(true to "PDF, scroll down", false to "Pages, sideways"), scrolls, { scrolls = it })
+                    }
+                    if (written > 0) Text("Your pencil writing stays in its place on the page. If you add or remove lines, check it afterwards.", color = Ui.c.muted, style = Type.small)
                     Paper(text) { text = it }
                 }
             }
             Column(Modifier.fillMaxWidth().padding(vertical = Dim.m), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (writing) MainButton(if (file != null) "Save" else "Save as a page", ::save, Modifier.fillMaxWidth(), enabled = text.text.isNotBlank() && saved != null && !busy)
+                if (writing) MainButton(if (file != null) "Save" else "Save to the song", { if (written > 0 && (scrolls != scrolled || !scrolls && lyricPages(text.text).size < written)) losing = true else save() }, Modifier.fillMaxWidth(), enabled = text.text.isNotBlank() && saved != null && !busy)
                 else TextButton({ writing = true }) { Text("Paste the text myself", color = Ui.c.accent, style = Type.row) }
             }
         }
     }
+    if (losing) Ask("Remove some of your writing?", "The pages get another shape, so what you wrote on them with the pencil can’t all stay.", "Save anyway", { losing = false; save() }, { losing = false })
     if (leaving) Ask("Leave without saving?", "The lyrics you see here are not in the song yet.", "Leave", { leaving = false; onClose() }, { leaving = false }, dismiss = "Stay")
 }
 

@@ -1,5 +1,7 @@
 package io.github.vidwathnkaranth.songnotes.feature.editor
 
+import io.github.vidwathnkaranth.songnotes.core.render.Ink
+import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -110,7 +112,7 @@ private class Prepared(val key: Any, val page: Bitmap, val flat: Flat?, val mask
 fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
-    var json by rememberSaveable { mutableStateOf(FileJson.encodeToString(Edit.serializer(), page.edit ?: Edit())) }
+    var json by rememberSaveable { mutableStateOf(FileJson.encodeToString(Edit.serializer(), (page.edit ?: Edit()).copy(pen = emptyList()))) }
     var edit by remember { mutableStateOf(FileJson.decodeFromString(Edit.serializer(), json)) }
     var history by remember { mutableStateOf(listOf<Edit>()) }
     var tool by rememberSaveable { mutableStateOf(Tool.Crop) }
@@ -119,7 +121,9 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
     var brush by rememberSaveable { mutableStateOf(false) }
     var comparing by remember { mutableStateOf(false) }
     var leaving by rememberSaveable { mutableStateOf(false) }
-    val original = page.edit ?: Edit()
+    // The writing is only shown here. It can be long, and Android limits what a screen may remember.
+    val pen = page.edit?.pen.orEmpty()
+    val original = (page.edit ?: Edit()).copy(pen = emptyList())
 
     fun change(next: Edit) { if (next != edit) { history = history + edit; edit = next } }
     LaunchedEffect(edit) { json = FileJson.encodeToString(Edit.serializer(), edit) }
@@ -153,7 +157,10 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
             val restore = app.renderer.strokes(src, edit, PREVIEW, PREVIEW)
             val px = if (p.flat == null) p.page.pixels().also { applyLevels(it, edit.black, edit.white) }
             else finish(p.flat, edit.mode, edit.black, edit.white, p.mask.takeIf { edit.mode != CleanMode.gentle }, restore)
-            result = Bitmap.createBitmap(px, p.page.width, p.page.height, Bitmap.Config.ARGB_8888)
+            result = Bitmap.createBitmap(p.page.width, p.page.height, Bitmap.Config.ARGB_8888).apply {
+                setPixels(px, 0, width, 0, 0, width, height)
+                if (pen.isNotEmpty()) Canvas(this).run { setMatrix(Geometry(src.width, src.height, edit, PREVIEW, PREVIEW).matrix); Ink(pen, src.width.toFloat(), src.height.toFloat()).draw(this) }
+            }
             marks = if (showRemoved && p.flat != null && p.mask != null && edit.mode != CleanMode.gentle) {
                 Bitmap.createBitmap(removedMarks(p.flat, p.mask, restore, markColor), p.page.width, p.page.height, Bitmap.Config.ARGB_8888)
             } else null
@@ -165,7 +172,7 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
         app.library.updateSong(song.id) { s ->
             s.copy(pages = s.pages.map { p ->
                 when {
-                    p.id == page.id -> p.copy(edit = clean)
+                    p.id == page.id -> p.copy(edit = clean).with(pen)
                     // Copies contrast only. Crop, rotation and brush strokes belong to one page.
                     useOnAll && !p.isLyrics -> (p.edit ?: Edit()).copy(mode = edit.mode, black = edit.black, white = edit.white).let { e -> p.copy(edit = e.takeIf { !it.isNothing }) }
                     else -> p
@@ -181,7 +188,7 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
             when {
                 failed -> Text("This page’s file is missing or damaged.", color = Stage.text, style = Type.body)
                 src == null -> Unit
-                tool == Tool.Crop -> CropView(src, edit) { change(edit.copy(corners = it)) }
+                tool == Tool.Crop -> CropView(src, edit, remember(src) { Ink(pen, src.width.toFloat(), src.height.toFloat()) }) { change(edit.copy(corners = it)) }
                 else -> ResultView(
                     if (comparing) prepared?.page else result, marks.takeIf { !comparing && tool == Tool.Contrast },
                     brushing = brush && tool == Tool.Contrast && edit.mode in listOf(CleanMode.clean, CleanMode.bw),
@@ -305,7 +312,7 @@ private fun Matrix.at(p: Offset) = floatArrayOf(p.x, p.y).also { mapPoints(it) }
 
 /** The original with four corners to drag, turned the way the page will be shown. */
 @Composable
-private fun CropView(source: Bitmap, edit: Edit, onChange: (List<List<Float>>) -> Unit) {
+private fun CropView(source: Bitmap, edit: Edit, ink: Ink, onChange: (List<List<Float>>) -> Unit) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val quarter = (edit.rotation / 90f).roundToInt()
     val toView = remember(source, size, quarter) {
@@ -354,6 +361,7 @@ private fun CropView(source: Bitmap, edit: Edit, onChange: (List<List<Float>>) -
             }
             .drawBehind {
                 bitmap(source, toView)
+                drawIntoCanvas { it.save(); it.nativeCanvas.concat(toView); it.clipRect(0f, 0f, source.width.toFloat(), source.height.toFloat()); ink.draw(it.nativeCanvas); it.restore() }
                 val p = corners.map(::view)
                 val quad = Path().apply { moveTo(p[0].x, p[0].y); p.drop(1).forEach { lineTo(it.x, it.y) }; close() }
                 drawPath(Path().apply { fillType = PathFillType.EvenOdd; addRect(Rect(Offset.Zero, this@drawBehind.size)); addPath(quad) }, Stage.shade.copy(alpha = .45f))

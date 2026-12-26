@@ -36,6 +36,7 @@ object Icons {
     val Play = solid("M8 5l11 7-11 7z")
     val Lock = line("M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3")
     val Turning = line("M5 4h9l5 5v11H5zM14 4v5h5")
+    val Pdf = line("M5 4h9l5 5v11H5zM14 4v5h5M12 11v6M9.5 14.5L12 17l2.5-2.5")
     val Rotation = line("M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4")
     val Edit = line("M5 19l1-4L16 5l3 3L9 18z")
     val Close = line("M6 6l12 12M18 6L6 18")
@@ -46,4 +47,8 @@ object Icons {
     val Bell = line("M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4")
     val Check = line("M5 12.5l4.5 4.5L19 7.5", 2.2f)
     val Undo = line("M9 7L4.5 11.5 9 16M5 11.5h9a5 5 0 0 1 0 10h-3")
+    val Redo = line("M15 7l4.5 4.5L15 16M19 11.5h-9a5 5 0 0 0 0 10h3")
+    val Eraser = line("M4 15l9.5-9.5 6 6L12 19H8zM9 10l6 6M12 19h8")
+    val Trash = line("M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13")
+    val Gear = line("M10.2 5.3L10.4 2.7L13.6 2.7L13.8 5.3L15.5 6.0L17.4 4.3L19.7 6.6L18.0 8.6L18.7 10.2L21.3 10.4L21.3 13.6L18.7 13.8L18.0 15.4L19.7 17.4L17.4 19.7L15.5 18.0L13.8 18.7L13.6 21.3L10.4 21.3L10.2 18.7L8.6 18.0L6.6 19.7L4.3 17.4L6.0 15.4L5.3 13.8L2.7 13.6L2.7 10.4L5.3 10.2L6.0 8.5L4.3 6.6L6.6 4.3L8.5 6.0zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z")
 }

@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.storage
 
+import io.github.vidwathnkaranth.songnotes.core.model.PLAIN_VERSION
 import java.time.format.DateTimeFormatter
 import java.time.LocalDateTime
 import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
@@ -70,12 +71,22 @@ class LibraryStore(
         if (LIBRARY in names) {
             val file = runCatching { parse(LibraryFile.serializer(), tree.readText(LIBRARY)) }.getOrNull()
             readOnly = file is Parsed.Newer
-            // A damaged library.json holds nothing we need, so it is safe to write again below.
-            if (file != null && file !is Parsed.Damaged) return
+            // Unreadable just now is not damaged: writing over it would lose the order of the songs.
+            if (file !is Parsed.Damaged) return
         }
-        tree.writeText(LIBRARY, FileJson.encodeToString(LibraryFile.serializer(), LibraryFile(id = newId())))
+        val backup = if (LIBRARY_BACKUP in names) read(LibraryFile.serializer(), LIBRARY_BACKUP) as? Parsed.Good else null
+        tree.writeText(LIBRARY, encode(LibraryFile.serializer(), backup?.value ?: LibraryFile(id = newId())))
         tree.makeFolder(SONGS)
         tree.makeFolder(SETLISTS)
+    }
+
+    /** The user's own order of the songs, by id. */
+    fun loadOrder(): List<String> = (read(LibraryFile.serializer(), LIBRARY) as? Parsed.Good)?.value?.order.orEmpty()
+
+    fun saveOrder(ids: List<String>) {
+        check(!readOnly) { "Read-only" }
+        val now = (read(LibraryFile.serializer(), LIBRARY) as? Parsed.Good)?.value ?: throw IOException("library.json is damaged")
+        save(LIBRARY, LIBRARY_BACKUP, LibraryFile.serializer(), now.copy(order = ids))
     }
 
     fun songFolders(): List<String> = tree.list(SONGS).orEmpty().filter { it.isFolder }.map { it.name }
@@ -162,14 +173,14 @@ class LibraryStore(
 
     fun saveSong(song: Song) {
         check(!song.readOnly) { "Read-only" }
-        save("${song.path}/$SONG", "${song.path}/$BACKUP", SongFile.serializer(), song.data.copy(schemaVersion = SCHEMA_VERSION))
+        save("${song.path}/$SONG", "${song.path}/$BACKUP", SongFile.serializer(), song.data.copy(schemaVersion = song.data.needs))
     }
 
     fun saveSetlist(setlist: Setlist) {
         check(!setlist.readOnly) { "Read-only" }
         val path = "$SETLISTS/${setlist.file}"
         tree.makeFolder(SETLISTS)
-        save(path, "$path.bak", SetlistFile.serializer(), setlist.data.copy(schemaVersion = SCHEMA_VERSION))
+        save(path, "$path.bak", SetlistFile.serializer(), setlist.data.copy(schemaVersion = PLAIN_VERSION))
     }
 
     private fun <T> save(path: String, backup: String, format: kotlinx.serialization.KSerializer<T>, value: T) {
@@ -212,23 +223,40 @@ class LibraryStore(
     }
 
     /**
-     * Saves lyrics as a text file with one page or more. With [old], they take that file's place in the page order.
+     * Saves lyrics as a text file with one page or more, or as one long page when they [scroll]. With [old], they take that file's place in the page order.
      * The new file is safely there before the old one goes to the trash.
      */
-    fun saveLyrics(song: Song, old: String?, text: String): Song {
-        val next = addFiles(song, "pages", listOf(NewFile("Lyrics ${LocalDateTime.now().format(LYRICS_TIME)}.txt") { text.byteInputStream() })) { data, names ->
-            val before = data.pages.filter { old != null && it.file == old }
-            // Ids stay, so ticks and setlists still mean the same page.
-            val pages = List(lyricPages(text).size) { Page(before.getOrNull(it)?.id ?: newId(), "pages/${names[0]}", it) }
-            val at = data.pages.indexOfFirst { it.file == old }.takeIf { it >= 0 } ?: data.pages.size
-            val unticked = before.isNotEmpty() && before.last().id in data.hidden
-            data.copy(
-                pages = data.pages.take(at) + pages + data.pages.drop(at).filter { it.file != old },
-                hidden = if (unticked) data.hidden + pages.drop(before.size).map { it.id } else data.hidden,
-            )
-        }
+    fun saveLyrics(song: Song, old: String?, text: String, scroll: Boolean = false): Song {
+        val next = addFiles(song, "pages", listOf(NewFile("Lyrics ${LocalDateTime.now().format(LYRICS_TIME)}.txt") { text.byteInputStream() })) { data, names -> withLyrics(data, old, "pages/${names[0]}", text, scroll) }
         if (old != null) quietly { trash("${song.path}/$old", Trashed.Kind.page, song.id, old.leaf()) }
         return next
+    }
+
+    /** Shows lyrics as one long page, or as single pages again. The text file stays as it is. */
+    fun scrollLyrics(song: Song, file: String, scroll: Boolean): Song =
+        song.copy(data = withLyrics(song.data, file, file, readLyrics(song, file), scroll)).also(::saveSong)
+
+    /** Puts the pages of the lyrics in [file] where those of [old] were, or last. */
+    private fun withLyrics(data: SongFile, old: String?, file: String, text: String, scroll: Boolean): SongFile {
+        val before = data.pages.filter { old != null && it.file == old }
+        // Ids stay, so ticks and setlists still mean the same page.
+        // Writing stays too, but only while the page keeps its shape. The screens ask before it would go.
+        val sameShape = before.firstOrNull()?.scrolls == scroll
+        val pages = (if (scroll) listOf(null) else lyricPages(text).indices.toList()).mapIndexed { i, part ->
+            val was = before.getOrNull(i)
+            Page(was?.id ?: newId(), file, part, was?.edit?.takeIf { sameShape })
+        }
+        val at = data.pages.indexOfFirst { it.file == old }.takeIf { it >= 0 } ?: data.pages.size
+        val unticked = before.isNotEmpty() && before.last().id in data.hidden
+        return data.copy(
+            pages = data.pages.take(at) + pages + data.pages.drop(at).filter { it.file != old },
+            hidden = when {
+                // One long page shows when any part of it did.
+                scroll && before.any { it.id !in data.hidden } -> data.hidden - before.map { it.id }.toSet()
+                unticked -> data.hidden + pages.drop(before.size).map { it.id }
+                else -> data.hidden
+            },
+        )
     }
 
     fun readLyrics(song: Song, file: String): String = tree.readText("${song.path}/$file")
@@ -259,7 +287,7 @@ class LibraryStore(
     fun exportSong(song: Song, out: OutputStream) = ZipOutputStream(out).use { zip ->
         zip.setLevel(Deflater.BEST_SPEED)  // photos and recordings are already small
         zip.putNextEntry(ZipEntry(SONG))
-        zip.write(encode(SongFile.serializer(), song.data.copy(schemaVersion = SCHEMA_VERSION, hidden = emptySet())).encodeToByteArray())
+        zip.write(encode(SongFile.serializer(), song.data.copy(schemaVersion = song.data.needs, hidden = emptySet())).encodeToByteArray())
         for (file in filesOf(song.data)) {
             zip.putNextEntry(ZipEntry(file))
             val input = try { tree.open("${song.path}/$file") } catch (e: FileNotFoundException) { throw Told("“${file.leaf()}” is missing from this song’s folder, so the song was not exported.", e) }
@@ -488,6 +516,7 @@ class LibraryStore(
 
     companion object {
         const val LIBRARY = "library.json"
+        private const val LIBRARY_BACKUP = "library.json.bak"
         const val SONGS = "Songs"
         const val SETLISTS = "Setlists"
         const val TRASH = ".trash"

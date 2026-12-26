@@ -1,5 +1,10 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.core.render.distance
+import io.github.vidwathnkaranth.songnotes.core.model.PenStroke
+import io.github.vidwathnkaranth.songnotes.core.model.PenColor
+import androidx.compose.ui.unit.Density
+import io.github.vidwathnkaranth.songnotes.feature.reader.Scroller
 import androidx.compose.ui.geometry.Offset
 import io.github.vidwathnkaranth.songnotes.core.design.ConcertHall
 import io.github.vidwathnkaranth.songnotes.core.design.Manuscript
@@ -21,6 +26,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookTest {
+    @Test fun `a pencil stroke is saved small and comes back in the same place`() {
+        val xy = listOf(.1f, .2f, .1234f, .1999f, 0f, 1f)
+        val saved = PenStroke.of(PenColor.red, .005f, xy)
+        assertEquals("1000 2000 234 -1 -1234 8001", saved.points)
+        saved.xy().forEachIndexed { i, v -> assertEquals(xy[i], v, .0001f) }
+        assertEquals(0, saved.copy(points = "7 x").xy().size)  // a damaged file
+        // The eraser reaches the middle of a line, not only its points.
+        assertEquals(1f, distance(floatArrayOf(0f, 0f, 10f, 0f), 5f, 1f), .001f)
+        assertEquals(5f, distance(floatArrayOf(0f, 0f), 3f, 4f), .001f)
+    }
+
     private fun song(id: String, pages: Int) = Song(id, SongFile(id = id, title = id, pages = List(pages) { Page("$id$it", "pages/$it.jpg") }))
 
     @Test fun `a setlist is one book and empty songs are skipped`() {
@@ -32,6 +48,24 @@ class BookTest {
     @Test fun `two pages never mix songs`() {
         val sheets = sheetsOf(listOf(song("a", 3), song("c", 2)), twoPages = true)
         assertEquals(listOf(listOf("a0", "a1"), listOf("a2"), listOf("c0", "c1")), sheets.map { s -> s.pages.map { it.id } })
+    }
+
+    @Test fun `a long page of lyrics is alone, also with two pages side by side`() {
+        val pages = listOf(Page("p0", "pages/0.jpg"), Page("p1", "pages/1.jpg"), Page("p2", "pages/2.jpg"), Page("long", "pages/l.txt"), Page("p3", "pages/3.jpg"), Page("l0", "pages/k.txt", 0))
+        val sheets = sheetsOf(listOf(Song("a", SongFile(id = "a", title = "a", pages = pages))), twoPages = true)
+        assertEquals(listOf(listOf("p0", "p1"), listOf("p2"), listOf("long"), listOf("p3", "l0")), sheets.map { s -> s.pages.map { it.id } })
+        assertEquals(listOf(false, false, true, false), sheets.map { it.scrolls })
+    }
+
+    @Test fun `a long page moves screen by screen and stops at both ends`() {
+        val s = Scroller(CoroutineScope(Dispatchers.Unconfined), Density(1f))
+        s.fit(250f)
+        assertFalse(s.step(-1, 100f, false))
+        assertEquals(listOf(100f, 200f, 250f), List(3) { assertTrue(s.step(1, 100f, false)); s.y })
+        assertFalse(s.step(1, 100f, false))
+        s.fit(500f); assertEquals(500f, s.y)
+        s.by(-900f); assertEquals(0f, s.y)
+        s.fit(-10f); assertFalse(s.canStep(1))
     }
 
     private fun book(count: Int) = Book(CoroutineScope(Dispatchers.Unconfined), 0).also { it.count = count; it.animated = false }

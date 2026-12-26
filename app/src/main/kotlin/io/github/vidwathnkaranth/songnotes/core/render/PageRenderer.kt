@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.render
 
+import io.github.vidwathnkaranth.songnotes.core.model.PenStroke
 import io.github.vidwathnkaranth.songnotes.core.model.lyricPages
 import io.github.vidwathnkaranth.songnotes.core.model.isPartName
 import io.github.vidwathnkaranth.songnotes.core.model.isLyrics
@@ -122,14 +123,64 @@ class PageRenderer(private val context: Context) {
         }.onScreen()
     }
 
+    /** The page for a PDF: about 200 dots per inch on A4 paper. Problems are thrown, not drawn. */
+    suspend fun print(uri: Uri, pdfPage: Int?, edit: Edit?): Bitmap = withContext(heavy) { render(uri, pdfPage, edit ?: Edit(), 1654, 2339) }
+
+    /** Lyrics as one page of any length, for a screen of [w] by [h]. Kept as text, so it is sharp at every zoom. */
+    suspend fun long(uri: Uri, w: Int, h: Int, pen: List<PenStroke> = emptyList(), fixed: Boolean = pen.isNotEmpty()): LongPage = withContext(heavy) {
+        val text = try { read(uri) } catch (_: IOException) { "This page’s file is missing from the library folder." }
+        long(text, w, h, pen, fixed)
+    }
+
+    /** With writing, or when [fixed], lines break at the same words on every screen, so the writing stays where it belongs. */
+    private fun long(text: String, w: Int, h: Int, pen: List<PenStroke>, fixed: Boolean): LongPage {
+        val k = (if (fixed) w else min(w, h)) / LongPage.WIDTH
+        val clean = text.replace("\r", "").trim().lines().joinToString("\n") { it.trim() }
+        return LongPage(set(coloured(clean), ink(50f), max(1, (w / k - 2 * LongPage.SIDE).toInt())), Ink(pen, LongPage.WIDTH, LongPage.WIDTH), k)
+    }
+
+    /** Lyrics with writing, for a PDF: the long page cut into sheets between two lines. [sheet] gets them one at a time. */
+    suspend fun printLong(uri: Uri, pen: List<PenStroke>, sheet: suspend (Bitmap) -> Unit) = withContext(heavy) {
+        val w = 1654; val h = 2339; val margin = 90f
+        val page = long(read(uri), w, h, pen, true)
+        var from = 0f
+        while (from < page.end) {
+            val top = if (from == 0f) 0f else margin
+            val room = from + h / page.k - top - margin
+            val line = page.lineTop(room)
+            val to = if (room >= page.end || line <= from) room else line
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            out.eraseColor(Stage.lyricPaper.toArgb())
+            Canvas(out).run { clipRect(0f, top * page.k, w.toFloat(), (top + to - from) * page.k); translate(0f, (top - from) * page.k); page.draw(this) }
+            sheet(out)
+            from = to
+        }
+    }
+
     suspend fun thumb(uri: Uri, pdfPage: Int?, edit: Edit?, width: Int): Bitmap {
-        val key = "$uri|$pdfPage|$edit|$width"
+        val key = "$uri|$pdfPage|${edit.hashCode()}|$width"
         return thumbs[key] ?: page(uri, pdfPage, edit, width, width * 2).also { thumbs.put(key, it) }
     }
 
-    fun cachedThumb(uri: Uri, pdfPage: Int?, edit: Edit?, width: Int): Bitmap? = thumbs["$uri|$pdfPage|$edit|$width"]
+    fun cachedThumb(uri: Uri, pdfPage: Int?, edit: Edit?, width: Int): Bitmap? = thumbs["$uri|$pdfPage|${edit.hashCode()}|$width"]
 
     private suspend fun render(uri: Uri, pdfPage: Int?, edit: Edit, maxW: Int, maxH: Int): Bitmap {
+        if (uri.isLyrics() && pdfPage == null) {
+            // The beginning of a long page, for its card.
+            val h = min(maxH, (maxW * PAPER).toInt()); val w = max(1, (h / PAPER).toInt())
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.eraseColor(Stage.lyricPaper.toArgb()); long(uri, w, h, edit.pen).draw(Canvas(it)) }
+        }
+        if (edit.pen.isEmpty()) return bare(uri, pdfPage, edit, maxW, maxH)
+        val bare = edit.copy(pen = emptyList())
+        val page = bare(uri, pdfPage, bare, maxW, maxH)
+        val out = if (page.isMutable) page else page.copy(Bitmap.Config.ARGB_8888, true)
+        val (w, h) = sizeOf(uri, pdfPage)
+        Canvas(out).run { setMatrix(Geometry(w, h, bare, out.width, out.height).matrix); Ink(edit.pen, w.toFloat(), h.toFloat()).draw(this) }
+        return out
+    }
+
+    /** The page with its edits, but without the writing. */
+    private suspend fun bare(uri: Uri, pdfPage: Int?, edit: Edit, maxW: Int, maxH: Int): Bitmap {
         if (uri.isLyrics()) return original(uri, pdfPage, min(maxH, (maxW * PAPER).toInt()))
         if (edit.isNothing) {
             // A page is limited by width or height, never both, so ask for the exact longer side.
@@ -162,8 +213,10 @@ class PageRenderer(private val context: Context) {
         return max(1, (max(w, h) * k).roundToInt())
     }
 
-    private suspend fun sizeOf(uri: Uri, pdfPage: Int?): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        if (pdfPage != null) pdfLock.withLock { pdf(uri).openPage(pdfPage).use { it.width to it.height } }
+    /** Width and height of the original. Only their relation counts for a PDF and for lyrics. */
+    suspend fun sizeOf(uri: Uri, pdfPage: Int?): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        if (uri.isLyrics()) 1000 to (1000 * PAPER).toInt()
+        else if (pdfPage != null) pdfLock.withLock { pdf(uri).openPage(pdfPage).use { it.width to it.height } }
         else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             var turned = false
@@ -230,25 +283,35 @@ class PageRenderer(private val context: Context) {
 
     /** One page of saved lyrics, set like a printed song sheet, [h] pixels high. */
     private fun lyrics(uri: Uri, part: Int, h: Int): Bitmap {
-        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: throw FileNotFoundException(uri.toString())
-        val pages = lyricPages(text)
-        val shown = SpannableStringBuilder(pages[part.coerceIn(pages.indices)])
-        var at = 0
-        shown.toString().lines().forEach { line ->
-            if (isPartName(line)) shown.setSpan(ForegroundColorSpan(Stage.redPen.toArgb()), at, at + line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            at += line.length + 1
-        }
+        val pages = lyricPages(read(uri))
+        val shown = coloured(pages[part.coerceIn(pages.indices)])
         val w = max(1, (h / PAPER).toInt())
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.eraseColor(Stage.lyricPaper.toArgb())
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Stage.lyricInk.toArgb(); typeface = serif; fontVariationSettings = "'wght' 600"; fontFeatureSettings = "lnum"; textSize = w * .05f }
-        fun set() = StaticLayout.Builder.obtain(shown, 0, shown.length, paint, max(1, (w * .84f).toInt())).setLineSpacing(0f, 1.25f).build()
+        val paint = ink(w * .05f)
+        fun set() = set(shown, paint, max(1, (w * .84f).toInt()))
         var layout = set()
         // Some scripts are wider or taller than the split counts on, so the letters shrink until everything is on the page.
         while (layout.height > h * .88f && paint.textSize > w * .015f) { paint.textSize *= .94f; layout = set() }
         Canvas(out).run { translate(w * .08f, h * .06f); layout.draw(this) }
         return out
     }
+
+    private fun read(uri: Uri) = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: throw FileNotFoundException(uri.toString())
+
+    /** Part names in red. */
+    private fun coloured(text: String) = SpannableStringBuilder(text).apply {
+        var at = 0
+        text.lines().forEach { line ->
+            if (isPartName(line)) setSpan(ForegroundColorSpan(Stage.redPen.toArgb()), at, at + line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            at += line.length + 1
+        }
+    }
+
+    /** Linear: letters keep their relation at every size, so a card breaks its lines like the full page. */
+    private fun ink(size: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { color = Stage.lyricInk.toArgb(); typeface = serif; fontVariationSettings = "'wght' 600"; fontFeatureSettings = "lnum"; textSize = size }
+
+    private fun set(text: CharSequence, paint: TextPaint, width: Int) = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setLineSpacing(0f, 1.25f).build()
 
     private fun note(text: String, maxW: Int, maxH: Int): Bitmap {
         val w = min(maxW, (maxH / 1.414f).toInt()).coerceAtLeast(1); val h = (w * 1.414f).toInt()
@@ -287,6 +350,29 @@ class PageRenderer(private val context: Context) {
             return max(w, h).coerceIn(.2f, 1f)
         }
     }
+}
+
+/** Lyrics that scroll down, with the writing on them. Laid out [WIDTH] units wide and drawn [k] times as big. */
+class LongPage(private val text: Layout, private val ink: Ink, val k: Float) {
+    /** In pixels, with some empty paper after the last line. */
+    val height = (TOP + text.height + 400) * k
+    /** Where text and writing are over, in units. */
+    val end = max(TOP + text.height, ink.bottom)
+
+    /** The top of the text line at [y], in units. */
+    fun lineTop(y: Float) = TOP + text.getLineTop(text.getLineForVertical((y - TOP).toInt()))
+
+    fun draw(canvas: Canvas) {
+        canvas.save()
+        canvas.scale(k, k)
+        canvas.translate(SIDE, TOP)
+        text.draw(canvas)
+        canvas.translate(-SIDE, -TOP)
+        ink.draw(canvas)
+        canvas.restore()
+    }
+
+    companion object { const val WIDTH = 1000f; const val SIDE = 80f; const val TOP = 120f }
 }
 
 /** Where each point of the original lands on the edited page. */

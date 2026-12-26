@@ -30,6 +30,12 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Adding in Listen | Buttons above the lists | Big buttons while a song has no music, then a slim bar below the list that never scrolls away | Songs come first, and the buttons stay easy to find |
 | Stage lock | Only page turns | Zoom works too, with a switch in Settings, on by default | Owner's choice. Menus stay locked either way |
 | Reader bars in landscape | Same as portrait | Slim, icon beside its name, on phones | Leaves the height to the notes |
+| Lyrics from a website | Pages, sideways | One long page that scrolls down, in the library and in setlists. Pages, sideways is one tap away. Photos, scans and PDFs still turn sideways | Owner's choice. Differs from the plan |
+| A song as PDF | None | Save as PDF and Send as PDF, in the song's menu and in the notes opened from the library. One JPEG per page, so files stay small | Owner's choice |
+| Song picture | Its own button | In the song's menu | Owner's choice |
+| Order of the library | Recently opened | The user's own order, kept in `library.json`. Hold a song and drag it, or let go for the menu. Every start of the app begins with it; a library that starts empty shows the newest first until the next start | Owner's choice |
+| Library and Setlists | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
+| Writing on a page | Left for later | A pencil in the top bar of notes opened from the library, which shows after one tap on the page (“Edit page” has a gear, so the two are not mixed up): black, red, blue, green, three widths, eraser, undo and redo. Setlists show the writing and offer no pencil. It is saved by itself in `song.json` as strokes drawn over the page, so the original file is never changed | Owner's choice. The plan had pen notes for a later version |
 | Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
 
 ## Fixed for good
@@ -40,6 +46,9 @@ Agreed with the owner in December 2026 unless marked otherwise.
 ## Things worth knowing
 
 - File format 2 came with beta 3. Beta 1 and 2 open such songs for viewing only, so they cannot lose lyrics or links.
+- File format 4 is used only for songs with lyrics that scroll down. Everything else is still written as 3, so beta 8 can change it.
+- File format 5 is used only for songs with writing on a page, so an older app can never drop it.
+- Writing on scroll-down lyrics needs the same line breaks on every screen. `LongPage` therefore lays the text out 1000 units wide and scales it, and lyric text uses linear metrics.
 - A music link is saved first and its card is loaded afterwards. Covers are kept in the song's `covers` folder, so they show offline.
 - Link fields switch autocorrect off. It once turned `?i=` into `?I=`, which opened an album in place of the song.
 - After a touch, Android keeps the first arrow or page key for itself. `MainActivity.dispatchKeyEvent` recovers it, or the first pedal press would be lost.

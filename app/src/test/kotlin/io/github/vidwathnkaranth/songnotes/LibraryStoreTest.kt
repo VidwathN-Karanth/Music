@@ -1,5 +1,10 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.core.model.Song
+import io.github.vidwathnkaranth.songnotes.core.model.PenStroke
+import io.github.vidwathnkaranth.songnotes.core.model.PenColor
+import io.github.vidwathnkaranth.songnotes.core.storage.PdfWriter
+import io.github.vidwathnkaranth.songnotes.core.model.PLAIN_VERSION
 import io.github.vidwathnkaranth.songnotes.core.storage.Told
 import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
 import io.github.vidwathnkaranth.songnotes.core.model.shownWith
@@ -107,7 +112,7 @@ class LibraryStoreTest {
 
     @Test fun `a newer file opens read-only and is never overwritten`() {
         val song = newSong()
-        val newer = songJson().readText().replace("\"schemaVersion\": $SCHEMA_VERSION", "\"schemaVersion\": ${SCHEMA_VERSION + 1}")
+        val newer = songJson().readText().replace("\"schemaVersion\": $PLAIN_VERSION", "\"schemaVersion\": ${SCHEMA_VERSION + 1}")
         songJson().writeText(newer)
         assertTrue(store.loadSong("Vatapi")!!.readOnly)
         assertThrows(IllegalStateException::class.java) { store.saveSong(store.loadSong("Vatapi")!!) }
@@ -225,7 +230,7 @@ class LibraryStoreTest {
         assertFalse(old.readOnly)
         assertEquals(old, old.shownWith(null))
         store.saveSong(old)
-        assertTrue(songJson().readText().contains("\"schemaVersion\": $SCHEMA_VERSION"))
+        assertTrue(songJson().readText().contains("\"schemaVersion\": $PLAIN_VERSION"))
         assertEquals("old", store.loadSong(song.folder)!!.id)
     }
 
@@ -248,6 +253,92 @@ class LibraryStoreTest {
         assertThrows(IOException::class.java) { full.saveLyrics(song, song.pages.last().file, "two") }
         assertEquals(song, store.loadSong("Vatapi"))
         assertEquals("one", store.readLyrics(song, song.pages.last().file))
+    }
+
+    @Test fun `long lyrics keep their page, tick and text through a new app, a cut-off save and a full disk`() {
+        val text = (1..40).joinToString("\n") { "line $it" }
+        val plain = newSong()
+        assertEquals(PLAIN_VERSION, Regex("schemaVersion\": (\\d+)").find(songJson().readText())!!.groupValues[1].toInt())
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).saveLyrics(plain, null, text, scroll = true) }
+        assertEquals(plain, store.loadSong("Vatapi"))
+
+        val long = store.saveLyrics(plain, null, text, scroll = true)
+        val page = long.pages.last()
+        assertTrue(page.scrolls)
+        assertEquals(4, long.data.needs)
+        assertEquals(long.pages, storeOn(FileTree(root)).loadSong("Vatapi")!!.pages)
+
+        // Splitting and joining keeps the text file, and a part that shows keeps all of it showing.
+        val split = store.scrollLyrics(long, page.file, false)
+        assertEquals(3, split.pages.count { it.isLyrics })
+        assertEquals(page.id, split.pages.first { it.isLyrics }.id)
+        val hidden = split.copy(data = split.data.copy(hidden = setOf(page.id)))
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).scrollLyrics(hidden, page.file, true) }
+        val joined = store.scrollLyrics(hidden, page.file, true)
+        assertEquals(listOf(page), joined.pages.filter { it.isLyrics })
+        assertEquals(emptySet<String>(), joined.data.hidden)
+        assertEquals(text, store.readLyrics(joined, page.file))
+
+        songJson().writeText(songJson().readText().take(60))
+        assertEquals(split.pages, store.loadSong("Vatapi")!!.pages)
+    }
+
+    @Test fun `writing on a page survives a new app, a cut-off save, a full disk and an export`() {
+        val lines = listOf(PenStroke.of(PenColor.red, .004f, listOf(.1f, .2f, .15f, .25f)), PenStroke.of(PenColor.black, .008f, listOf(.5f, .5f)))
+        fun Song.write(pen: List<PenStroke>) = copy(data = data.copy(pages = data.pages.map { if (it.id == data.pages[0].id) it.with(pen) else it }))
+        val plain = newSong()
+        val written = plain.write(lines)
+        store.saveSong(written)
+        assertEquals(5, written.data.needs)
+        assertEquals(written.pages, storeOn(FileTree(root)).loadSong("Vatapi")!!.pages)
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).saveSong(plain) }
+        assertEquals(written.pages, store.loadSong("Vatapi")!!.pages)
+
+        val zip = java.io.ByteArrayOutputStream().also { store.exportSong(written, it) }.toByteArray()
+        assertEquals(lines, store.importSong { zip.inputStream() }.pages[0].edit?.pen)
+
+        store.saveSong(written.write(lines.take(1)))
+        songJson().writeText(songJson().readText().take(60))
+        assertEquals(written.pages, store.loadSong("Vatapi")!!.pages)
+        // Without writing, an older app may change the song again.
+        assertEquals(plain.data.needs, written.write(emptyList()).data.needs)
+        assertEquals(plain.pages, written.write(emptyList()).pages)
+    }
+
+    @Test fun `writing on lyrics stays when the words change, and only goes with the shape of the page`() {
+        val line = listOf(PenStroke.of(PenColor.blue, .004f, listOf(.1f, 2.5f)))
+        val long = store.saveLyrics(newSong(), null, "one\ntwo", scroll = true)
+        val written = long.copy(data = long.data.copy(pages = long.pages.map { if (it.scrolls) it.with(line) else it }))
+        store.saveSong(written)
+        val changed = store.saveLyrics(written, written.pages.last().file, "one\nthree", scroll = true)
+        assertEquals(line, changed.pages.last().edit?.pen)
+        assertEquals(changed.pages, store.loadSong("Vatapi")!!.pages)
+        assertFalse(store.scrollLyrics(changed, changed.pages.last().file, false).pages.last().written)
+    }
+
+    @Test fun `the order of the songs survives a new app, a cut-off save and a full disk`() {
+        val a = newSong("A"); val b = newSong("B")
+        store.saveOrder(listOf(b.id, a.id))
+        assertEquals(listOf(b.id, a.id), storeOn(FileTree(root)).apply { openOrCreate() }.loadOrder())
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).saveOrder(listOf(a.id, b.id)) }
+        assertEquals(listOf(b.id, a.id), store.loadOrder())
+        store.saveOrder(listOf(a.id, b.id))
+        val file = File(root, "library.json")
+        val id = Regex("\"id\": \"(.+?)\"").find(file.readText())!!.groupValues[1]
+        file.writeText(file.readText().take(20))
+        storeOn(FileTree(root)).openOrCreate()
+        assertEquals(listOf(b.id, a.id), store.loadOrder())
+        assertTrue(file.readText().contains(id))
+    }
+
+    @Test fun `a PDF says where each of its parts starts`() {
+        val out = java.io.ByteArrayOutputStream()
+        PdfWriter(out).apply { page(ByteArray(5) { -1 }, 100, 141); page(ByteArray(9), 200, 100); finish() }
+        val pdf = out.toString("ISO-8859-1")
+        val list = pdf.substringAfterLast("startxref\n").substringBefore("\n").toInt()
+        assertTrue(pdf.startsWith("xref\n0 9\n", list))
+        Regex("(\\d{10}) 00000 n").findAll(pdf).forEachIndexed { i, m -> assertTrue(pdf.startsWith("${i + 1} 0 obj", m.groupValues[1].toInt())) }
+        assertTrue(pdf.contains("/Count 2"))
     }
 
     @Test fun `with song json lost, lyrics files become pages again`() {
@@ -341,7 +432,7 @@ class LibraryStoreTest {
         val bad = listOf(
             "text".encodeToByteArray(), zip("other.txt" to "x"), zip("song.json" to "{"), whole.copyOf(whole.size / 2), zip("song.json" to json),
             zip("song.json" to json.replace("pages/a.jpg", "pages/../../../escape.jpg"), "pages/../../../escape.jpg" to "x", "pages/b.jpg" to "x"),
-            zip("song.json" to json.replace("\"schemaVersion\": $SCHEMA_VERSION", "\"schemaVersion\": 99")),
+            zip("song.json" to json.replace("\"schemaVersion\": $PLAIN_VERSION", "\"schemaVersion\": 99")),
         )
         for (b in bad) assertThrows(Told::class.java) { store.importSong { b.inputStream() } }
         assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 1)).importSong { whole.inputStream() } }

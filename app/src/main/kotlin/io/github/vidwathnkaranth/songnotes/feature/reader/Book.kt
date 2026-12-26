@@ -1,5 +1,9 @@
 package io.github.vidwathnkaranth.songnotes.feature.reader
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.animation.splineBasedDecay
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -20,11 +24,18 @@ import kotlin.math.floor
 import kotlin.math.sign
 
 /** What is visible at one time: one page, or two side by side. Never pages of two songs. */
-data class Sheet(val song: Song, val songIndex: Int, val pages: List<Page>, val first: Int, val endsSong: Boolean)
+data class Sheet(val song: Song, val songIndex: Int, val pages: List<Page>, val first: Int, val endsSong: Boolean) {
+    /** One long page of lyrics. It is always alone on its sheet. */
+    val scrolls get() = pages[0].scrolls
+}
 
 /** A setlist becomes one long book. Songs without pages are skipped. */
 fun sheetsOf(songs: List<Song>, twoPages: Boolean): List<Sheet> = songs.flatMapIndexed { s, song ->
-    val groups = song.pages.withIndex().chunked(if (twoPages) 2 else 1)
+    val groups = mutableListOf<List<IndexedValue<Page>>>()
+    song.pages.withIndex().forEach { page ->
+        val beside = groups.lastOrNull()?.takeIf { twoPages && it.size == 1 && !it[0].value.scrolls && !page.value.scrolls }
+        if (beside != null) groups[groups.lastIndex] = beside + page else groups += listOf(page)
+    }
     groups.mapIndexed { i, g -> Sheet(song, s, g.map { it.value }, g[0].index, i == groups.lastIndex) }
 }
 
@@ -84,6 +95,54 @@ class Book(private val scope: CoroutineScope, start: Int) {
     }
 
     private companion object { const val LIFT = .16f }
+}
+
+/** How far a long page has moved up, in pixels. Finger, pedal, edge tap and timer all move it through here. */
+class Scroller(private val scope: CoroutineScope, private val density: Density) {
+    var y by mutableFloatStateOf(0f); private set
+    /** Where it is or is heading. */
+    var goal by mutableFloatStateOf(0f); private set
+    var max by mutableFloatStateOf(0f); private set
+    private var job: Job? = null
+    private var gliding = false
+
+    /** The page got another length, as when the phone turns. Keeps the same share of it above the screen. */
+    fun fit(length: Float) {
+        val share = if (max > 0) goal / max else 0f
+        job?.cancel()
+        max = length.coerceAtLeast(0f); y = share * max; goal = y
+    }
+
+    fun canStep(dir: Int) = if (dir > 0) goal < max - 1 else goal > 1
+
+    fun by(change: Float) { job?.cancel(); y = (y + change).coerceIn(0f, max); goal = y }
+
+    fun top() = by(-max)
+
+    /** Most of a screen at a time. Returns false at either end, where the page itself has to turn. */
+    fun step(dir: Int, by: Float, animated: Boolean): Boolean {
+        if (!canStep(dir)) return false
+        job?.cancel()
+        goal = (goal + dir * by).coerceIn(0f, max)
+        if (!animated) y = goal
+        else job = scope.launch { animate(y, goal, animationSpec = tween(Motion.PAGE, easing = FastOutSlowInEasing)) { v, _ -> y = v } }
+        return true
+    }
+
+    fun fling(speed: Float) {
+        job = scope.launch {
+            gliding = true
+            try {
+                AnimationState(y, speed).animateDecay(splineBasedDecay(density)) {
+                    y = value.coerceIn(0f, max); goal = y
+                    if (value != y) cancelAnimation()
+                }
+            } finally { gliding = false }
+        }
+    }
+
+    /** True when a touch only stopped a page that was still gliding. */
+    fun hold(): Boolean { val was = gliding; if (was) job?.cancel(); return was }
 }
 
 /** Keeps the part of [shape] on one side of a line through [at] with direction [normal]. */

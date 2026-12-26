@@ -21,7 +21,7 @@ import java.io.OutputStream
 enum class Look { Dark, Paper, Phone }
 enum class Turning { Auto, Portrait, Landscape }
 enum class Animation { Curl, Slide, None }
-enum class Sort(val label: String) { Opened("Recently opened"), Title("Title"), Added("Recently added") }
+enum class Sort(val label: String) { Custom("Custom order"), Opened("Recently opened"), Title("Title"), Added("Recently added") }
 
 @Serializable
 data class Settings(
@@ -59,7 +59,6 @@ data class Settings(
     val brightness: Float? = null,
 
     // The library remembers its place.
-    val sort: Sort = Sort.Opened,
     val query: String = "",
     val scrollItem: Int = 0,
     val scrollOffset: Int = 0,

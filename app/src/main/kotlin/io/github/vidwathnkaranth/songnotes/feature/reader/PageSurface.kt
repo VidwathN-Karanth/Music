@@ -1,5 +1,9 @@
 package io.github.vidwathnkaranth.songnotes.feature.reader
 
+import io.github.vidwathnkaranth.songnotes.core.render.LongPage
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -70,18 +74,20 @@ class Zoom {
 
 // ---- drawing ----
 
-class Picture(val image: ImageBitmap)
+/** An [image], or a [long] page of lyrics moved up by [scroll] pixels. */
+class Picture(val image: ImageBitmap? = null, val long: LongPage? = null, val scroll: Float = 0f)
 
 /**
  * Draws the pages of [sheet] inside the surface and returns the area they cover.
  * [picture] gives the best picture available right now, or null while the first one is prepared.
  */
-private fun DrawScope.drawSheet(sheet: Sheet, night: Boolean, ghost: Boolean, picture: (Sheet, Int) -> ImageBitmap?): Rect {
+private fun DrawScope.drawSheet(sheet: Sheet, night: Boolean, ghost: Boolean, picture: (Sheet, Int) -> Picture?): Rect {
+    if (sheet.scrolls) return drawLong(picture(sheet, 0), night, ghost)
     var area: Rect? = null
     val slots = sheet.pages.size
     val slot = Size(size.width / slots, size.height)
     sheet.pages.indices.forEach { i ->
-        val image = picture(sheet, i)
+        val image = picture(sheet, i)?.image
         val r = if (image == null) Rect(Offset(slot.width * i, 0f), slot) else {
             val k = min(slot.width / image.width, slot.height / image.height)
             val w = image.width * k; val h = image.height * k
@@ -103,7 +109,25 @@ private fun DrawScope.drawSheet(sheet: Sheet, night: Boolean, ghost: Boolean, pi
     return area ?: Rect(Offset.Zero, size)
 }
 
-fun DrawScope.drawBook(book: Book, sheets: List<Sheet>, style: Animation, night: Boolean, zoom: Zoom, picture: (Sheet, Int) -> ImageBitmap?) {
+/** The part of a long page that is on the screen. It fills the whole surface. */
+private fun DrawScope.drawLong(page: Picture?, night: Boolean, ghost: Boolean): Rect {
+    val area = Rect(Offset.Zero, size)
+    drawIntoCanvas { canvas ->
+        // Colours change for all of it at once: the paper and the letters.
+        val layer = night || ghost
+        if (layer) canvas.saveLayer(area, Paint().apply { if (night) colorFilter = Stage.nightFilter; if (ghost) alpha = .07f })
+        canvas.save()
+        canvas.clipRect(area)
+        canvas.drawRect(area, Paint().apply { color = Stage.lyricPaper })
+        canvas.translate(0f, -(page?.scroll ?: 0f))
+        page?.long?.draw(canvas.nativeCanvas)
+        canvas.restore()
+        if (layer) canvas.restore()
+    }
+    return area
+}
+
+fun DrawScope.drawBook(book: Book, sheets: List<Sheet>, style: Animation, night: Boolean, zoom: Zoom, picture: (Sheet, Int) -> Picture?) {
     drawRect(Stage.background)
     if (sheets.isEmpty()) return
     val pos = book.pos.coerceIn(0f, sheets.size - 1f)
@@ -136,7 +160,7 @@ fun DrawScope.drawBook(book: Book, sheets: List<Sheet>, style: Animation, night:
  * Folds the page along a straight line. The corner is pulled from the right edge across to the left;
  * the fold is always halfway between where the corner was and where it is now.
  */
-private fun DrawScope.drawCurl(part: Float, book: Book, top: Sheet, under: Sheet, night: Boolean, picture: (Sheet, Int) -> ImageBitmap?) {
+private fun DrawScope.drawCurl(part: Float, book: Book, top: Sheet, under: Sheet, night: Boolean, picture: (Sheet, Int) -> Picture?) {
     val all = listOf(Offset.Zero, Offset(size.width, 0f), Offset(size.width, size.height), Offset(0f, size.height))
     var page = Rect.Zero
     clipRect(0f, 0f, 0f, 0f) { page = drawSheet(top, night, false, picture) }  // measured only, nothing is drawn
@@ -202,6 +226,8 @@ private fun pathOf(points: List<Offset>) = Path().apply {
 class TouchRules(
     val locked: Boolean, val zoom: Boolean, val swipe: Boolean, val edgeTaps: Boolean,
     val mayTurn: () -> Boolean, val turned: () -> Unit, val turn: (dir: Int) -> Unit,
+    /** Set while a long page is open. */
+    val scroll: Scroller?,
     val touched: () -> Unit, val centreTap: () -> Unit, val doubleTap: (Offset) -> Unit,
 )
 
@@ -216,6 +242,7 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
     var moved = false
     var pinched = false
     var refused = false
+    val stopped = r.scroll?.hold() == true
     while (true) {
         val event = awaitPointerEvent()
         val fingers = event.changes.count { it.pressed }
@@ -248,7 +275,13 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
             book.drag(dir, -dir * dx / span)
             main.consume()
         } else if (moved && zoom.on && r.zoom) {
+            val before = zoom.offset.y
             zoom.change(1f, main.positionChange(), Offset.Zero, area)
+            // At the edge of the magnified screen, a long page goes on moving.
+            r.scroll?.by((zoom.offset.y - before - main.positionChange().y) / zoom.scale)
+            main.consume()
+        } else if (moved && !refused && !pinched) r.scroll?.let {
+            it.by(-main.positionChange().y)
             main.consume()
         }
         // Checked last: when the phone stutters, the lift is the only event that knows how far the finger went.
@@ -260,7 +293,8 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
             val share = abs(book.pos - book.target)
             if (v > 350f || (share > .32f && v > -150f)) { book.turn(dir, fromGesture = true); r.turned() } else book.settle()
         }
-        moved || pinched || refused -> Unit
+        moved && !refused && !pinched && r.scroll != null -> r.scroll.fling(-speed.calculateVelocity().y / zoom.scale)
+        moved || pinched || refused || stopped -> Unit
         else -> {
             val x = down.position.x / area.width
             when {
