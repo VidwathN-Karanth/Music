@@ -235,13 +235,17 @@ fun SongScreen(
     val edge = if (wide) Dim.xxl else Dim.gutter
     val export = rememberExport()
     val sharing = rememberPageShare(song)
+    val sendMusic = rememberMusicExport(song)
     val locked = song.readOnly
     val choosePicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val menu = listOfNotNull(
         MenuItem("Title and tags") { editing = true },
         MenuItem(if (song.data.picture == null) "Add song picture" else "Change song picture", onClick = choosePicture).takeIf { !locked },
         MenuItem("Remove song picture") { scope.launch { app.library.setPicture(song.id, null) } }.takeIf { !locked && song.data.picture != null },
-    ) + pdfMenu(song) + MenuItem("Export song") { export(song) } + MenuItem("Delete song") { deleting = true }
+    ) + pdfMenu(song) + MenuItem("Export song") { export(song) } + listOfNotNull(
+        MenuItem("Export recordings and links") { sendMusic("music") { it.copy(audio = song.audio, videos = song.videos, links = song.links) } }
+            .takeIf { song.audio.isNotEmpty() || song.videos.isNotEmpty() || song.links.isNotEmpty() },
+    ) + MenuItem("Delete song") { deleting = true }
 
     // The dark cover reaches up behind the clock. Dark clock digits could not be read on it, so in the light look it starts lower.
     val behindClock = !wide && Ui.c.dark
@@ -349,7 +353,7 @@ fun SongScreen(
                 TrackRow(
                     song, track, i, tracks.size,
                     onMove = { by -> saveTracks(tracks.moved(i, i + by)) }, onDropped = { saveTracks(tracks) },
-                    onRename = { renaming = track }, onDelete = { dropping = track },
+                    onRename = { renaming = track }, onExport = { sendMusic(track.label) { it.copy(audio = listOf(track)) } }, onDelete = { dropping = track },
                 )
             }
         }
@@ -371,6 +375,7 @@ fun SongScreen(
                     MenuHost(
                         listOfNotNull(
                             MenuItem("Change name or link") { linking = video },
+                            MenuItem("Export") { sendMusic(video.label) { it.copy(videos = listOf(video)) } },
                             MenuItem("Move earlier") { saveVideos(videos.moved(i, i - 1)) }.takeIf { i > 0 },
                             MenuItem("Move later") { saveVideos(videos.moved(i, i + 1)) }.takeIf { i < videos.lastIndex },
                             MenuItem("Remove link") { unlinking = video },
@@ -381,7 +386,7 @@ fun SongScreen(
         }
         if (song.links.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Music apps", "Only here in the library, never in setlists or on stage.", wide) }
         items(song.links, { it.id }, { GridItemSpan(maxLineSpan) }, { "music" }) { link ->
-            MusicCardRow(song, link, { openLink(context, link.url) }, { app.library.loadCard(song.id, link) }, { app.library.removeLink(song.id, link) })
+            MusicCardRow(song, link, { openLink(context, link.url) }, { app.library.loadCard(song.id, link) }, { sendMusic(link.title.ifEmpty { "music link" }) { it.copy(links = listOf(link)) } }, { app.library.removeLink(song.id, link) })
         }
     }
 
@@ -530,7 +535,7 @@ private object ShareTouch : ModifierNodeElement<ShareTouch.Node>() {
 
 /** A song in a music app, as a card with its cover. The app's own cover stands in until the real one is there. */
 @Composable
-private fun MusicCardRow(song: Song, link: MusicLink, onOpen: () -> Unit, onLoad: () -> Unit, onRemove: () -> Unit) {
+private fun MusicCardRow(song: Song, link: MusicLink, onOpen: () -> Unit, onLoad: () -> Unit, onExport: () -> Unit, onRemove: () -> Unit) {
     val library = LocalApp.current.library
     val service = MusicService.of(link.url)?.label ?: "Music link"
     val title = link.title.ifEmpty { service }
@@ -545,7 +550,7 @@ private fun MusicCardRow(song: Song, link: MusicLink, onOpen: () -> Unit, onLoad
             if (link.artist.isNotEmpty()) Text(link.artist, color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Opens in $service", color = Ui.c.accent, style = Type.small)
         }
-        MenuHost(listOf(MenuItem("Load card again", onClick = onLoad), MenuItem("Remove link", onClick = onRemove))) { IconBtn(Icons.More, "Options for $title", it) }
+        MenuHost(listOf(MenuItem("Load card again", onClick = onLoad), MenuItem("Export", onClick = onExport), MenuItem("Remove link", onClick = onRemove))) { IconBtn(Icons.More, "Options for $title", it) }
     }
 }
 
@@ -572,7 +577,7 @@ private fun ListHead(title: String, note: String, wide: Boolean) = Column {
 @Composable
 private fun ReorderableCollectionItemScope.TrackRow(
     song: Song, track: AudioTrack, index: Int, count: Int,
-    onMove: (Int) -> Unit, onDropped: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
+    onMove: (Int) -> Unit, onDropped: () -> Unit, onRename: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit,
 ) {
     val sound = LocalApp.current.sound
     val now by sound.playing.collectAsStateWithLifecycle()
@@ -604,6 +609,7 @@ private fun ReorderableCollectionItemScope.TrackRow(
         MenuHost(
             listOfNotNull(
                 MenuItem("Rename", onClick = onRename),
+                MenuItem("Export", onClick = onExport),
                 MenuItem("Move earlier") { onMove(-1) }.takeIf { index > 0 },
                 MenuItem("Move later") { onMove(1) }.takeIf { index < count - 1 },
                 MenuItem("Delete", onClick = onDelete),

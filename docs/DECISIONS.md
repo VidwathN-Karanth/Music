@@ -23,6 +23,8 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Adding a song | One menu with every source | A round plus with Scan page and Add song. Add song asks for name and tags, then what to add, with Skip | Owner's choice |
 | Song covers | Always drawn by the app | The user can choose a picture for each song. It is copied into the song's `covers` folder, and an old one goes to the trash | Owner's choice |
 | Sharing songs | None in version 1 | Hold a song, or its menu, to export it as one zip file with its pages, lyrics, edits, recordings, links and picture. Import is in the plus menu, or open the file from a chat. Setlist ticks stay with the sender | Owner's choice |
+| Importing a song you have | A second song | It joins the song with the same name (capitals do not matter) and brings only what is new: files are compared by content, links by address. Own title, tags, picture, order and ticks stay. A second button keeps it apart as “Name (1)” | Owner's choice |
+| Sending music alone | Not planned | One recording or link, or all of them, in the same zip format with the song's title inside, so it finds its song on the other phone | Owner's choice |
 | Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice |
 | Pages left out of setlists | Faded | The picture stays as edited and says "Not in setlists" | Fading looked as if an edit had not been saved |
 | What a setlist holds | Songs with their recordings | Pages and lyrics only. Recordings and videos have no tick and never reach a setlist; notes opened from the library still have Listen | Owner's choice after beta 6 |

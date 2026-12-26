@@ -210,6 +210,13 @@ fun Song.shownWith(shows: Shows?): Song {
     return copy(data = data.copy(pages = pagesFor(shows).filter { it.id !in hidden }, audio = emptyList(), videos = emptyList(), links = emptyList()))
 }
 
+/** The same song by name, whatever its capitals. */
+fun Song.isCalled(title: String) = this.title.trim().equals(title.trim(), ignoreCase = true)
+
+/** [title], or “title (1)” and so on while a song with that name is already here. */
+fun List<Song>.freeTitle(title: String): String =
+    (sequenceOf(title) + generateSequence(1) { it + 1 }.map { "$title ($it)" }).first { name -> none { it.isCalled(name) } }
+
 /** “Page 1”, “Lyrics”, “Page 2”: names follow the library order, so they mean the same page in every setlist. */
 fun Song.pageNames(): Map<String, String> {
     var notes = 0; var lyrics = 0

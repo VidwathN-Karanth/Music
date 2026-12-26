@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.design
 
+import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -67,6 +68,12 @@ fun Cover(song: Song, modifier: Modifier = Modifier, shape: Shape = Shapes.cover
 fun count(n: Int, one: String) = if (n == 1) "1 $one" else "$n ${one}s"
 
 /** “3 pages, lyrics, 1 recording” */
+fun SongFile.contents(): String {
+    val notes = pages.count { !it.isLyrics }
+    return listOf(notes to "page", pages.filter { it.isLyrics }.distinctBy { it.file }.size to "lyrics", audio.size to "recording", videos.size to "video", links.size to "music link")
+        .filter { it.first > 0 }.joinToString(", ") { (n, what) -> if (what == "lyrics") what else count(n, what) }
+}
+
 fun Song.summary(): String {
     val notes = pages.count { !it.isLyrics }
     return listOfNotNull(

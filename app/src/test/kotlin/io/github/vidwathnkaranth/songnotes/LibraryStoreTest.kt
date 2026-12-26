@@ -1,5 +1,7 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.core.model.SongFile
+import io.github.vidwathnkaranth.songnotes.core.model.freeTitle
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.model.PenStroke
 import io.github.vidwathnkaranth.songnotes.core.model.PenColor
@@ -444,6 +446,49 @@ class LibraryStoreTest {
         val again = store.importSong { sent.inputStream() }
         assertEquals("Vatapi 2", again.folder)
         assertTrue((again.pages.map { it.id } + again.id).none { it in song.pages.map { p -> p.id } + song.id })
+    }
+
+    @Test fun `an import joins the song with the same name and brings only what is new`() {
+        fun sent(song: Song) = java.io.ByteArrayOutputStream().also { store.exportSong(song, it) }.toByteArray()
+        // The receiver has b.jpg, another picture that is also called a.jpg, a link, and an own tick.
+        val otherRoot = temp.newFolder("other")
+        val other = storeOn(FileTree(otherRoot)).apply { openOrCreate() }
+        var mine = other.createSong("vatapi", listOf("Mine"), listOf(file("b.jpg"), file("a.jpg", "different"))) { names -> names.map { Page("my-$it", "pages/$it") } }
+        mine = mine.copy(data = mine.data.copy(hidden = setOf("my-b.jpg"), videos = listOf(Video("v0", "https://youtu.be/abc", "Mine")))).also(other::saveSong)
+
+        var song = store.savePicture(newSong(), file("Picture a.jpg"))
+        song = store.addFiles(song, "audio", listOf(file("class.m4a"))) { data, names -> data.copy(audio = names.map { AudioTrack("a1", "audio/$it", "Class") }) }
+        song = song.copy(data = song.data.copy(videos = listOf(Video("v1", "https://youtu.be/abc", "Same"), Video("v2", "https://youtu.be/new", "New"))))
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(otherRoot), writes = 1)).importInto(mine) { sent(song).inputStream() } }
+        assertThrows(Told::class.java) { other.importInto(mine) { sent(song).copyOf(600).inputStream() } }
+        assertEquals(mine, other.loadSong("vatapi"))
+        assertEquals(setOf("a.jpg", "b.jpg"), File(otherRoot, "Songs/vatapi/pages").list()!!.toSet())
+
+        val got = other.importInto(mine) { sent(song).inputStream() }
+        assertEquals(got, storeOn(FileTree(otherRoot)).loadSong("vatapi"))
+        assertEquals(listOf("pages/b.jpg", "pages/a.jpg", "pages/a 2.jpg"), got.pages.map { it.file })
+        assertEquals("a.jpg", File(otherRoot, "Songs/vatapi/pages/a 2.jpg").readText())
+        assertEquals(listOf("Class", "Mine", "New"), got.audio.map { it.label } + got.videos.map { it.label })
+        assertEquals(listOf(mine.id, "vatapi", listOf("Mine"), setOf("my-b.jpg")), listOf(got.id, got.title, got.data.tags, got.data.hidden))
+        assertTrue(File(otherRoot, "Songs/vatapi/${got.data.picture}").exists())
+
+        // The same file again brings nothing and leaves nothing behind.
+        assertEquals(got, other.importInto(got) { sent(song).inputStream() })
+        assertEquals(setOf("a.jpg", "b.jpg", "a 2.jpg"), File(otherRoot, "Songs/vatapi/pages").list()!!.toSet())
+        assertEquals(1, File(otherRoot, "Songs/vatapi/audio").list()!!.size)
+
+        // New writing by the sender does come along. One recording alone finds its song too.
+        val written = song.copy(data = song.data.copy(pages = song.pages.map { it.with(listOf(PenStroke.of(PenColor.red, .01f, listOf(.1f, .2f)))) }))
+        assertEquals(5, other.importInto(got) { sent(written).inputStream() }.pages.size)
+        val alone = sent(song.copy(data = song.data.copy(pages = emptyList(), videos = emptyList(), picture = null)))
+        assertEquals("Vatapi", store.peekSong(alone.inputStream()).title)
+        assertEquals(listOf("Class"), other.importSong("Vatapi (1)") { alone.inputStream() }.audio.map { it.label })
+        assertTrue(File(otherRoot, "Songs/Vatapi (1)/audio/class.m4a").exists())
+    }
+
+    @Test fun `a second song with the same name gets a number`() {
+        val songs = listOf("Vatapi", "Endaro", "endaro (1)").map { Song(it, SongFile(id = it, title = it)) }
+        assertEquals(listOf("Nagumomu", "VATAPI (1)", "Endaro (2)"), listOf("Nagumomu", "VATAPI", "Endaro").map(songs::freeTitle))
     }
 
     @Test fun `a bad song file adds nothing`() {

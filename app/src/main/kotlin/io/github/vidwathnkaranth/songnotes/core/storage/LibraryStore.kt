@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.storage
 
+import java.security.MessageDigest
 import io.github.vidwathnkaranth.songnotes.core.model.PLAIN_VERSION
 import java.time.format.DateTimeFormatter
 import java.time.LocalDateTime
@@ -333,36 +334,104 @@ class LibraryStore(
         )
     }
 
-    /** Adds an exported song as a new one. [open] is called twice. On any failure nothing is left behind. */
-    fun importSong(open: () -> InputStream): Song {
-        val data = open().use(::peekSong)
+    /** Adds an exported song as a new one, called [title] if that is given. [open] is called twice. On any failure nothing is left behind. */
+    fun importSong(title: String? = null, open: () -> InputStream): Song {
+        val data = open().use(::peekSong).let { it.copy(title = title ?: it.title) }
         val folder = freeName(SONGS, safeName(data.title).ifEmpty { "Song" })
         val path = "$SONGS/$folder"
-        val missing = filesOf(data).toMutableSet()
+        val files = filesOf(data)
         tree.makeFolder(SONGS)
         try {
             tree.makeFolder(path)
-            missing.map { it.parent() }.distinct().forEach { tree.makeFolder("$path/$it") }
-            var room = MOST_BYTES
-            ZipInputStream(open()).use { zip ->
-                // Only files the song asks for are written. Anything else in the zip is ignored.
-                for (entry in generateSequence { zip.nextEntry }) if (missing.remove(entry.name)) tree.write("$path/${entry.name}") { out ->
-                    val part = ByteArray(256 * 1024)
-                    while (true) {
-                        val n = zip.read(part)
-                        if (n < 0) break
-                        room -= n
-                        if (room < 0) throw Told("This song is too big to import.")
-                        out.write(part, 0, n)
-                    }
-                }
-            }
-            if (missing.isNotEmpty()) throw Told(CUT_OFF)
+            files.map { it.parent() }.distinct().forEach { tree.makeFolder("$path/$it") }
+            unpack(open, files) { "$path/$it" }
             return Song(folder, data).also(::saveSong)
         } catch (e: Throwable) {
             quietly { tree.delete(path) }
+            throw e
+        }
+    }
+
+    /**
+     * Adds what an exported song holds to a [song] that is already here, last in each list. Nothing of the song itself changes.
+     * What it already has is left out, so sending a song again only brings what is new. On any failure the song stays as it was.
+     */
+    fun importInto(song: Song, latest: () -> SongFile = { song.data }, open: () -> InputStream): Song {
+        val sent = open().use(::peekSong).let { all ->
+            all.copy(
+                videos = all.videos.filter { v -> song.videos.none { it.url == v.url } }, links = all.links.filter { l -> song.links.none { it.url == l.url } },
+                picture = all.picture.takeIf { song.data.picture == null },
+            )
+        }
+        // From the name in the zip to the name it gets here.
+        val placed = mutableMapOf<String, String>()
+        try {
+            filesOf(sent).map { it.parent() }.distinct().forEach { tree.makeFolder("${song.path}/$it") }
+            val prints = unpack(open, filesOf(sent)) { file ->
+                val dir = file.parent()
+                "$dir/${freeName("${song.path}/$dir", safeName(file.leaf()).ifEmpty { "file" })}".also { placed[file] = it }.let { "${song.path}/$it" }
+            }
+            val here = filesOf(song.data).filter { it.parent() != "covers" }.groupBy { file ->
+                // A file that is gone or cannot be read is not the same as any other.
+                try { fingerprint(tree.open("${song.path}/$file")) } catch (_: IOException) { null }
+            }
+            fun twins(file: String) = here[prints.getValue(file)].orEmpty()
+            /** The same picture or words, and no edits or writing by the sender that are missing here. */
+            fun known(page: Page) = twins(page.file).let { same ->
+                song.pages.any { it.file in same && (it.pdfPage == page.pdfPage && it.edit == page.edit || page.edit == null && (page.isLyrics || it.pdfPage == page.pdfPage)) }
+            }
+            val pages = sent.pages.filterNot(::known).map { it.copy(file = placed.getValue(it.file)) }
+            val audio = sent.audio.filter { twins(it.file).isEmpty() }.map { it.copy(file = placed.getValue(it.file)) }
+            val links = sent.links.map { it.copy(cover = it.cover?.let(placed::getValue)) }
+            val picture = sent.picture?.let(placed::getValue)
+            val next = song.copy(data = latest().let {
+                it.copy(pages = it.pages + pages, audio = it.audio + audio, videos = it.videos + sent.videos, links = it.links + links, picture = it.picture ?: picture)
+            })
+            if (next.data != latest()) saveSong(next)
+            (placed.values - filesOf(next.data).toSet()).forEach { quietly { tree.delete("${song.path}/$it") } }
+            return next
+        } catch (e: Throwable) {
+            placed.values.forEach { quietly { tree.delete("${song.path}/$it") } }
+            throw e
+        }
+    }
+
+    /** Writes the [wanted] files of a zip to where [place] says, and returns the fingerprint of each. Anything else in the zip is ignored. */
+    private fun unpack(open: () -> InputStream, wanted: List<String>, place: (String) -> String): Map<String, List<Byte>> {
+        val missing = wanted.toMutableSet()
+        val prints = mutableMapOf<String, List<Byte>>()
+        var room = MOST_BYTES
+        try {
+            ZipInputStream(open()).use { zip ->
+                for (entry in generateSequence { zip.nextEntry }) if (missing.remove(entry.name)) {
+                    val print = MessageDigest.getInstance("SHA-256")
+                    tree.write(place(entry.name)) { out ->
+                        val part = ByteArray(256 * 1024)
+                        while (true) {
+                            val n = zip.read(part)
+                            if (n < 0) break
+                            room -= n
+                            if (room < 0) throw Told("This song is too big to import.")
+                            print.update(part, 0, n)
+                            out.write(part, 0, n)
+                        }
+                    }
+                    prints[entry.name] = print.digest().toList()
+                }
+            }
+        } catch (e: Exception) {
             throw if (e is ZipException || e is EOFException || e is IllegalArgumentException) Told(CUT_OFF, e) else e
         }
+        if (missing.isNotEmpty()) throw Told(CUT_OFF)
+        return prints
+    }
+
+    /** Two files with the same fingerprint hold the same bytes. */
+    private fun fingerprint(input: InputStream): List<Byte> = input.use {
+        val print = MessageDigest.getInstance("SHA-256")
+        val part = ByteArray(256 * 1024)
+        while (true) { val n = it.read(part); if (n < 0) break; print.update(part, 0, n) }
+        print.digest().toList()
     }
 
     fun createSetlist(data: SetlistFile): Setlist {

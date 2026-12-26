@@ -1,5 +1,8 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
+import io.github.vidwathnkaranth.songnotes.core.design.contents
+import io.github.vidwathnkaranth.songnotes.core.model.freeTitle
+import io.github.vidwathnkaranth.songnotes.core.model.isCalled
 import io.github.vidwathnkaranth.songnotes.core.storage.LibraryStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -187,7 +190,22 @@ fun pdfMenu(song: Song): List<MenuItem> {
     )
 }
 
-/** Shows what an exported song holds. Nothing is added before the user says so. */
+/** Recordings and links to send without the notes. The file knows its song, so on the other phone they join the song with the same name. */
+@Composable
+fun rememberMusicExport(song: Song): (name: String, part: (SongFile) -> SongFile) -> Unit {
+    val library = LocalApp.current.library
+    val send = rememberSend()
+    return { name, part ->
+        send("Export $name", "application/zip") {
+            library.exportSong(song.id, name) { part(it.copy(pages = emptyList(), audio = emptyList(), videos = emptyList(), links = emptyList(), picture = null)) }
+        }
+    }
+}
+
+/**
+ * Shows what an exported song holds. Nothing is added before the user says so.
+ * When a song with this name is already here, it goes into that one, or becomes a new song called “name (1)”.
+ */
 @Composable
 fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: (String) -> Unit) {
     val library = LocalApp.current.library
@@ -195,21 +213,38 @@ fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: 
     var found by remember { mutableStateOf<SongFile?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(uri) { found = library.peekSong(uri); if (found == null) onClose() }
-    fun add() {
+    val mine = found?.let { data -> songs.find { !it.readOnly && it.isCalled(data.title) } }
+    val free = found?.let { songs.freeTitle(it.title) }.orEmpty()
+    fun add(into: Song?) {
         if (busy) return
         busy = true
-        scope.launch { library.importSong(uri)?.let(onAdded); busy = false }
-    }
-    Step("Import song", onClose, { MainButton(if (busy) "Importing" else "Add to my library", ::add, Modifier.fillMaxWidth(), enabled = found != null && !busy) }) {
-        found?.let { data ->
-            val song = Song("", data)
-            Cover(song.id, song.title, Modifier.fillMaxWidth().height(Dim.songCard))
-            Text(song.title, color = Ui.c.text, style = Type.section)
-            Text(song.summary() + if (data.picture != null) ", own picture" else "", color = Ui.c.muted, style = Type.body)
-            if (data.tags.isNotEmpty()) Tags(data.tags)
-            if (songs.any { it.title.equals(song.title, ignoreCase = true) }) {
-                Text("You already have a song with this title. This adds a second one and leaves yours as it is.", color = Ui.c.accent, style = Type.small)
+        scope.launch {
+            val id = library.importSong(uri, free, into?.id)
+            if (id != null && into != null) {
+                val now = library.ready?.song(id)?.data ?: into.data
+                val new = now.copy(pages = now.pages - into.pages.toSet(), audio = now.audio - into.audio.toSet(), videos = now.videos - into.videos.toSet(), links = now.links - into.links.toSet()).contents()
+                library.say(if (new.isEmpty()) "“${into.title}” already has all of this." else "Added to “${into.title}”: $new.")
             }
+            id?.let(onAdded)
+            busy = false
+        }
+    }
+    Step("Import song", onClose, {
+        val ready = found != null && !busy
+        Column(verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+            MainButton(if (busy) "Importing" else if (mine != null) "Add to my song" else "Add to my library", { add(mine) }, Modifier.fillMaxWidth(), enabled = ready)
+            if (mine != null) LineButton("Keep as a new song, “$free”", { add(null) }, Modifier.fillMaxWidth(), enabled = ready)
+        }
+    }) {
+        found?.let { data ->
+            Cover(data.id, data.title, Modifier.fillMaxWidth().height(Dim.songCard))
+            Text(data.title, color = Ui.c.text, style = Type.section)
+            Text(data.contents().ifEmpty { "Empty song" } + if (data.picture != null) ", own picture" else "", color = Ui.c.muted, style = Type.body)
+            if (data.tags.isNotEmpty()) Tags(data.tags)
+            if (mine != null) Text(
+                "You already have this song. Adding puts in only what yours doesn’t have yet, after your own pages and recordings. Nothing of yours changes.",
+                color = Ui.c.accent, style = Type.small,
+            )
         }
     }
 }

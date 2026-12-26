@@ -263,13 +263,16 @@ class Library(
         if (failed) scan()
     }
 
-    /** Packs a song into one file that other apps may read. Only the last one is kept. */
-    suspend fun exportSong(id: String): Uri? {
+    /**
+     * Packs a song into one file that other apps may read. Only the last one is kept.
+     * With [part] and its [name], only that goes along. The song's title is always inside, so the app that imports it knows where it belongs.
+     */
+    suspend fun exportSong(id: String, name: String = "", part: (SongFile) -> SongFile = { it }): Uri? {
         val song = ready?.song(id) ?: return null
         return copying("Exporting “${song.title}”") {
             if (song.readOnly) throw IOException(READ_ONLY)
-            val file = exportFile(song.title, ".zip")
-            file.outputStream().use { store.exportSong(song, it) }
+            val file = exportFile("${song.title} $name", ".zip")
+            file.outputStream().use { store.exportSong(song.copy(data = part(song.data)), it) }
             shared(file)
         }
     }
@@ -339,10 +342,16 @@ class Library(
         } catch (_: SecurityException) { say("This file can’t be opened any more. Choose it again."); null }
     }
 
-    /** Returns the new song's id. */
-    suspend fun importSong(uri: Uri): String? = copying("Importing the song") {
+    /** Adds an exported song to the song with the id [into], or as a new one called [title]. Returns the song's id. */
+    suspend fun importSong(uri: Uri, title: String, into: String?): String? = copying("Importing the song") {
         if (store.readOnly) throw IOException(READ_ONLY)
-        store.importSong { openSong(uri) }.also(::replace).id
+        val song = if (into == null) store.importSong(title) { openSong(uri) } else {
+            val mine = ready?.song(into) ?: throw IOException("This song is no longer in the library.")
+            if (mine.readOnly) throw IOException(READ_ONLY)
+            store.importInto(mine, { ready?.song(into)?.data ?: mine.data }) { openSong(uri) }
+        }
+        replace(song)
+        song.id
     }
 
     /** Returns the new song's id, or null when it could not be saved. */
