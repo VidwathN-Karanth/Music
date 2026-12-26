@@ -311,16 +311,20 @@ fun EmptyNote(title: String, text: String, modifier: Modifier = Modifier, action
 fun BottomBar(content: @Composable BoxScope.() -> Unit) =
     Box(Modifier.fillMaxWidth().background(Ui.c.background).padding(horizontal = Dim.gutter, vertical = Dim.m), content = content)
 
+/** With [at], the line slides along with the pages under the tabs: 0 is the first tab, 1 the second. */
 @Composable
-fun <T> Tabs(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> Tabs(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, at: (() -> Float)? = null) {
     val c = Ui.c
     Row(modifier.fillMaxWidth().underline().selectableGroup()) {
-        options.forEach { (value, label) ->
+        options.forEachIndexed { i, (value, label) ->
             val on = value == selected
             val bar by animateColorAsState(if (on) c.accent else c.accent.copy(alpha = 0f), tween(Motion.QUICK), label = "tab")
             Box(
                 Modifier.weight(1f).height(Dim.button).selectable(on, role = Role.Tab) { onSelect(value) }.drawBehind {
-                    val h = Dim.tab.toPx(); drawRect(bar, Offset(0f, size.height - h), androidx.compose.ui.geometry.Size(size.width, h))
+                    val h = Dim.tab.toPx()
+                    val line = androidx.compose.ui.geometry.Size(size.width, h)
+                    if (at == null) drawRect(bar, Offset(0f, size.height - h), line)
+                    else if (i == 0) drawRect(c.accent, Offset(at() * size.width, size.height - h), line)
                 },
                 Alignment.Center,
             ) { Text(label, color = if (on) c.text else c.muted, style = Type.tab) }

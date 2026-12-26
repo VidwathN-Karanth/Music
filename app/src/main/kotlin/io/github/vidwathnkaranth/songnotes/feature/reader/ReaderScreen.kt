@@ -575,7 +575,9 @@ private fun BrightnessPanel(settings: Settings, onClean: (() -> Unit)?) {
         runCatching { android.provider.Settings.System.getInt(context!!.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(.5f)
     }
     val shown = (settings.brightness ?: phone).coerceIn(DIMMEST, 1f)
-    var live by remember(settings.brightness) { mutableFloatStateOf(shown) }
+    // One copy for the whole panel: the finger below keeps hold of the first one it was given.
+    var live by remember { mutableFloatStateOf(shown) }
+    LaunchedEffect(shown) { live = shown }
     val activity = LocalActivity.current
     fun set(share: Float, save: Boolean) {
         live = (DIMMEST + share * (1 - DIMMEST)).coerceIn(DIMMEST, 1f)

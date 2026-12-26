@@ -1,8 +1,22 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.math.abs
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
+import io.github.vidwathnkaranth.songnotes.core.design.LocalStillMotion
+import sh.calvin.reorderable.ReorderableLazyGridState
 import io.github.vidwathnkaranth.songnotes.core.storage.newId
 import io.github.vidwathnkaranth.songnotes.core.quiet.openLink
 import io.github.vidwathnkaranth.songnotes.core.model.youtubeLink
@@ -26,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
@@ -43,6 +58,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -127,11 +143,14 @@ fun SongScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     LaunchedEffect(song.id) { app.sound.openedSong(song.id) }
-    var recordings by rememberSaveable(song.id) { mutableStateOf(false) }
+    // Notes and Listen lie side by side, and a swipe or a tab slides from one to the other.
+    val sections = key(song.id) { rememberPagerState { 2 } }
+    val still = LocalStillMotion.current
     // Holding a page brings up the boxes that say what setlists show.
     var choosing by rememberSaveable(song.id) { mutableStateOf(false) }
     BackHandler(choosing) { choosing = false }
-    fun open(listen: Boolean) { if (listen != recordings) { recordings = listen; choosing = false } }
+    LaunchedEffect(sections.settledPage) { if (sections.settledPage == 1) choosing = false }
+    fun open(section: Int) { scope.launch { if (still) sections.scrollToPage(section) else sections.animateScrollToPage(section) } }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Page?>(null) }
@@ -180,8 +199,8 @@ fun SongScreen(
         }
     }
 
-    val grid = rememberLazyGridState()
-    val drag = rememberReorderableLazyGridState(grid) { from, to ->
+    @Composable
+    fun reorder(grid: LazyGridState) = rememberReorderableLazyGridState(grid) { from, to ->
         val a = pages.indexOfFirst { it.id == from.key }; val b = pages.indexOfFirst { it.id == to.key }
         if (a >= 0) { if (b >= 0) pages = pages.moved(a, b) }
         else {
@@ -189,138 +208,178 @@ fun SongScreen(
             videos = videos.moved(videos.indexOfFirst { it.id == from.key }, videos.indexOfFirst { it.id == to.key })
         }
     }
+    val notesList = rememberLazyGridState()
+    val listenList = rememberLazyGridState()
+    val notesDrag = reorder(notesList)
+    val listenDrag = reorder(listenList)
     val columns = if (wide) 4 else 3
     val pageHeight = if (wide) Dim.pageCardWide else Dim.pageCardSmall
     val edge = if (wide) Dim.xxl else Dim.gutter
     val menu = listOf(MenuItem("Title and tags") { editing = true }, MenuItem("Delete song") { deleting = true })
     val locked = song.readOnly
-    // Right to left opens Listen, left to right goes back to Notes. A page being dragged keeps the finger to itself.
-    val swipe = if (wide) Modifier else Modifier.pointerInput(song.id) {
-        var moved = 0f
-        detectHorizontalDragGestures(onDragStart = { moved = 0f }) { _, by ->
-            moved += by
-            if (abs(moved) > Dim.touch.toPx()) open(listen = moved < 0)
-        }
-    }
 
     // The dark cover reaches up behind the clock. Dark clock digits could not be read on it, so in the light look it starts lower.
     val behindClock = !wide && Ui.c.dark
+    // The head lies over both lists, so it stays still while they slide sideways. Each list keeps this much room for it.
+    var headHeight by rememberSaveable(song.id) { mutableIntStateOf(0) }
+    fun along() = (sections.currentPage + sections.currentPageOffsetFraction).coerceIn(0f, 1f)
+    fun scrolled(list: LazyGridState) = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.coerceAtMost(headHeight) else headHeight
+    /** How far the head has moved up. Halfway between two lists it is halfway between their places. */
+    fun lifted() = scrolled(notesList) + (scrolled(listenList) - scrolled(notesList)) * along()
+
+    @Composable
+    fun Head() = Column {
+        if (!wide) Box(Modifier.bleed(edge).heightIn(min = Dim.songHead)) {
+            Cover(song.id, song.title, Modifier.matchParentSize().meltDown(), RectangleShape)
+            Column(Modifier.padding(horizontal = edge)) {
+                Row(Modifier.fillMaxWidth().then(if (behindClock) Modifier.statusBarsPadding() else Modifier), Arrangement.SpaceBetween) {
+                    if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack, flushStart, CoverInk.cream)
+                    MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd, CoverInk.cream) }
+                }
+            }
+            ScreenTitle(song.title, Modifier.align(Alignment.BottomStart).padding(start = edge, end = edge, top = Dim.titleDrop))
+        } else {
+            Cover(song.id, song.title, Modifier.fillMaxWidth().height(Dim.songCard))
+            Row(Modifier.padding(top = Dim.m), verticalAlignment = Alignment.CenterVertically) {
+                ScreenTitle(song.title, Modifier.weight(1f))
+                MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
+                MainButton("Open notes", { onRead(null) }, Modifier.padding(start = Dim.m), enabled = pages.isNotEmpty())
+            }
+        }
+        if (song.data.tags.isNotEmpty()) Tags(song.data.tags, Modifier.padding(top = Dim.s))
+        if (locked) Text("Made with a newer version of the app, so it can only be viewed.", Modifier.padding(top = Dim.s), color = Ui.c.accent, style = Type.small)
+        if (!wide) Tabs(listOf(0 to "Notes", 1 to "Listen"), sections.currentPage, ::open, Modifier.padding(top = Dim.m), at = ::along)
+    }
+
+    fun LazyGridScope.notes(drag: ReorderableLazyGridState, top: Dp) {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "h1") {
+            Column(Modifier.padding(top = top)) {
+                if (wide) Heading("Notes")
+                if (pages.isNotEmpty()) {
+                    // The same height with and without the button, or the page would slip away under the finger that holds it.
+                    Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (choosing) "Tick what shows in setlists." else "Hold a page to choose what shows in setlists.", Modifier.weight(1f), color = Ui.c.muted, style = Type.small)
+                        if (choosing) TextButton({ choosing = false }) { Text("Done", color = Ui.c.accent, style = Type.button) }
+                    }
+                }
+            }
+        }
+        itemsIndexed(pages, { _, p -> p.id }, contentType = { _, _ -> "page" }) { i, page ->
+            PageCell(
+                drag, page.id, i + 1, pages.size, pageHeight, app.library.uri(song, page.file), page.pdfPage, page.edit, note = null,
+                menu = listOf(
+                    MenuItem(if (page.isLyrics) "Edit lyrics" else "Edit page") { onEditPage(page) },
+                    MenuItem(if (page.isLyrics) "Remove lyrics" else "Remove page") { removing = page },
+                ),
+                onOpen = { onRead(page.id) }, onMove = { by -> savePages(pages.moved(i, i + by)) }, onDropped = { savePages(pages) },
+                name = names[page.id].orEmpty(), shown = page.id !in song.data.hidden, onShown = { show(page.id, it) }, choosing = choosing, onHold = { choosing = true },
+            )
+        }
+        item(contentType = "add") { AddCell("Add page\nor lyrics", pageHeight, sources) }
+    }
+
+    // An empty Listen shows big buttons to add something. Once there is music it comes first,
+    // and on a phone the buttons become a slim bar below the list that never scrolls away.
+    val hasMusic = tracks.isNotEmpty() || videos.isNotEmpty() || song.links.isNotEmpty()
+    val addFile = { addAudio.launch(arrayOf("audio/*")) }
+    val addLink = { linking = Video(newId(), "", "") }
+
+    @Composable
+    fun AddBar() = Row(Modifier.fillMaxWidth().background(Ui.c.background).padding(horizontal = edge, vertical = Dim.s), Arrangement.spacedBy(Dim.s)) {
+        val recordingHere = nowRecording?.songId == song.id
+        RecordButton(recordingHere, nowRecording?.startedAt, Modifier.weight(if (recordingHere) 1.6f else 1f), true, ::record)
+        AddButton("File", Icons.Add, Modifier.weight(1f).semantics { contentDescription = "Add file" }, true, addFile)
+        AddButton("Link", Icons.Link, Modifier.weight(1f).semantics { contentDescription = "Add link" }, true, addLink)
+    }
+
+    fun LazyGridScope.listen(drag: ReorderableLazyGridState, top: Dp) {
+        if (wide || !hasMusic) item(span = { GridItemSpan(maxLineSpan) }, contentType = "adds") {
+            Column(Modifier.padding(top = if (wide) Dim.l else top + Dim.xl), Arrangement.spacedBy(Dim.m)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalAlignment = Alignment.CenterVertically) {
+                    if (wide) Box(Modifier.weight(1f)) { Heading("Listen") }
+                    val each = if (wide) Modifier else Modifier.weight(1f)
+                    RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, each, wide, ::record)
+                    AddButton("Add file", Icons.Add, each, wide, addFile)
+                    if (wide) AddButton("Add link", Icons.Link, each, true, addLink)
+                }
+                if (!wide) AddButton("Add link", Icons.Link, Modifier.fillMaxWidth(), false, addLink)
+                Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = if (wide) TextAlign.End else TextAlign.Center)
+            }
+        } else item(span = { GridItemSpan(maxLineSpan) }, contentType = "room") { Spacer(Modifier.height(top)) }
+        if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Ticked ones show in setlists.", wide) }
+        itemsIndexed(tracks, { _, t -> t.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "track" }) { i, track ->
+            ReorderableItem(drag, track.id) {
+                TrackRow(
+                    song, track, i, tracks.size, track.id !in song.data.hidden, { show(track.id, it) },
+                    onMove = { by -> saveTracks(tracks.moved(i, i + by)) }, onDropped = { saveTracks(tracks) },
+                    onRename = { renaming = track }, onDelete = { dropping = track },
+                )
+            }
+        }
+        if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Ticked ones show in setlists.", wide) }
+        itemsIndexed(videos, { _, v -> v.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "video" }) { i, video ->
+            ReorderableItem(drag, video.id) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = Dim.navBar).underline().longPressDraggableHandle(onDragStopped = { saveVideos(videos) })
+                        .clickable(onClickLabel = "Open in YouTube", role = Role.Button) { openLink(context, video.url) },
+                    Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(Dim.coverWide, Dim.touch).clip(Shapes.coverSmall).background(Brush.linearGradient(CoverInk.video)), Alignment.Center) {
+                        Icon(Icons.Play, null, Modifier.size(Dim.iconSmall), CoverInk.cream)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(video.label, color = Ui.c.text, style = Type.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Opens in YouTube", color = Ui.c.muted, style = Type.small)
+                    }
+                    Tick(video.id !in song.data.hidden, "${video.label} shows in setlists", { show(video.id, it) })
+                    MenuHost(
+                        listOfNotNull(
+                            MenuItem("Change name or link") { linking = video },
+                            MenuItem("Move earlier") { saveVideos(videos.moved(i, i - 1)) }.takeIf { i > 0 },
+                            MenuItem("Move later") { saveVideos(videos.moved(i, i + 1)) }.takeIf { i < videos.lastIndex },
+                            MenuItem("Remove link") { unlinking = video },
+                        ),
+                    ) { IconBtn(Icons.More, "Options for ${video.label}", it, flushEnd) }
+                }
+            }
+        }
+        if (song.links.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Music apps", "Only here in the library, never in setlists or on stage.", wide) }
+        items(song.links, { it.id }, { GridItemSpan(maxLineSpan) }, { "music" }) { link ->
+            MusicCardRow(song, link, { openLink(context, link.url) }, { app.library.loadCard(song.id, link) }, { app.library.removeLink(song.id, link) })
+        }
+    }
+
+    @Composable
+    fun Items(list: LazyGridState, modifier: Modifier, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
+        GridCells.Fixed(columns), modifier, list, PaddingValues(edge, if (wide) Dim.xl else Dim.none, edge, Dim.xl),
+        horizontalArrangement = Arrangement.spacedBy(if (wide) Dim.l else Dim.dot), verticalArrangement = Arrangement.spacedBy(Dim.s), content = content,
+    )
+
     Box {
         Column(Modifier.fillMaxSize().then(if (wide || behindClock) Modifier else Modifier.statusBarsPadding()).navigationBarsPadding()) {
-            LazyVerticalGrid(
-                GridCells.Fixed(columns), Modifier.weight(1f).then(swipe), grid,
-                PaddingValues(edge, if (wide) Dim.xl else Dim.none, edge, Dim.xl),
-                horizontalArrangement = Arrangement.spacedBy(if (wide) Dim.l else Dim.dot), verticalArrangement = Arrangement.spacedBy(Dim.s),
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
-                    Column {
-                        if (!wide) Box(Modifier.bleed(edge).heightIn(min = Dim.songHead)) {
-                            Cover(song.id, song.title, Modifier.matchParentSize().meltDown(), RectangleShape)
-                            Column(Modifier.padding(horizontal = edge)) {
-                                Row(Modifier.fillMaxWidth().then(if (behindClock) Modifier.statusBarsPadding() else Modifier), Arrangement.SpaceBetween) {
-                                    if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack, flushStart, CoverInk.cream)
-                                    MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd, CoverInk.cream) }
-                                }
-                            }
-                            ScreenTitle(song.title, Modifier.align(Alignment.BottomStart).padding(start = edge, end = edge, top = Dim.titleDrop))
-                        } else {
-                            Cover(song.id, song.title, Modifier.fillMaxWidth().height(Dim.songCard))
-                            Row(Modifier.padding(top = Dim.m), verticalAlignment = Alignment.CenterVertically) {
-                                ScreenTitle(song.title, Modifier.weight(1f))
-                                MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
-                                MainButton("Open notes", { onRead(null) }, Modifier.padding(start = Dim.m), enabled = pages.isNotEmpty())
-                            }
+            if (wide) Items(notesList, Modifier.weight(1f)) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") { Head() }
+                notes(notesDrag, Dim.none)
+                listen(notesDrag, Dim.none)
+            } else Box(Modifier.weight(1f).clipToBounds()) {
+                val top = with(LocalDensity.current) { headHeight.toDp() }
+                // Listen is ready before the first swipe, so it never slides in empty.
+                if (headHeight > 0) HorizontalPager(sections, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { section ->
+                    val list = if (section == 0) notesList else listenList
+                    // Keeps each list right under the head when the two are scrolled to different places.
+                    Column(Modifier.fillMaxSize()) {
+                        Items(list, Modifier.weight(1f).graphicsLayer { translationY = scrolled(list) - lifted() }) {
+                            if (section == 0) notes(notesDrag, top) else listen(listenDrag, top)
                         }
-                        if (song.data.tags.isNotEmpty()) Tags(song.data.tags, Modifier.padding(top = Dim.s))
-                        if (locked) Text("Made with a newer version of the app, so it can only be viewed.", Modifier.padding(top = Dim.s), color = Ui.c.accent, style = Type.small)
-                        if (!wide) Tabs(listOf(false to "Notes", true to "Listen"), recordings, ::open, Modifier.padding(top = Dim.m))
-                        if (wide) Heading("Notes")
-                        if ((wide || !recordings) && pages.isNotEmpty()) {
-                            // The same height with and without the button, or the page would slip away under the finger that holds it.
-                            Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (choosing) "Tick what shows in setlists." else "Hold a page to choose what shows in setlists.", Modifier.weight(1f), color = Ui.c.muted, style = Type.small)
-                                if (choosing) TextButton({ choosing = false }) { Text("Done", color = Ui.c.accent, style = Type.button) }
-                            }
-                        }
+                        if (section == 1 && hasMusic) AddBar()
                     }
                 }
-                if (wide || !recordings) {
-                    itemsIndexed(pages, { _, p -> p.id }, contentType = { _, _ -> "page" }) { i, page ->
-                        PageCell(
-                            drag, page.id, i + 1, pages.size, pageHeight, app.library.uri(song, page.file), page.pdfPage, page.edit, note = null,
-                            menu = listOf(
-                                MenuItem(if (page.isLyrics) "Edit lyrics" else "Edit page") { onEditPage(page) },
-                                MenuItem(if (page.isLyrics) "Remove lyrics" else "Remove page") { removing = page },
-                            ),
-                            onOpen = { onRead(page.id) }, onMove = { by -> savePages(pages.moved(i, i + by)) }, onDropped = { savePages(pages) },
-                            name = names[page.id].orEmpty(), shown = page.id !in song.data.hidden, onShown = { show(page.id, it) }, choosing = choosing, onHold = { choosing = true },
-                        )
-                    }
-                    item(contentType = "add") { AddCell("Add page\nor lyrics", pageHeight, sources) }
-                }
-                if (wide || recordings) {
-                    // Every way to add something comes first. Below the lists nobody would find it.
-                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "adds") {
-                        val addLink = { linking = Video(newId(), "", "") }
-                        Column(Modifier.padding(top = Dim.l), Arrangement.spacedBy(Dim.m)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalAlignment = Alignment.CenterVertically) {
-                                if (wide) Box(Modifier.weight(1f)) { Heading("Listen") }
-                                val each = if (wide) Modifier else Modifier.weight(1f)
-                                RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, each, wide, ::record)
-                                AddButton("Add file", Icons.Add, each, wide) { addAudio.launch(arrayOf("audio/*")) }
-                                if (wide) AddButton("Add link", Icons.Link, each, true, addLink)
-                            }
-                            if (!wide) AddButton("Add link", Icons.Link, Modifier.fillMaxWidth(), false, addLink)
-                            Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = if (wide) TextAlign.End else TextAlign.Center)
-                        }
-                    }
-                    if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Ticked ones show in setlists.", wide) }
-                    itemsIndexed(tracks, { _, t -> t.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "track" }) { i, track ->
-                        ReorderableItem(drag, track.id) {
-                            TrackRow(
-                                song, track, i, tracks.size, track.id !in song.data.hidden, { show(track.id, it) },
-                                onMove = { by -> saveTracks(tracks.moved(i, i + by)) }, onDropped = { saveTracks(tracks) },
-                                onRename = { renaming = track }, onDelete = { dropping = track },
-                            )
-                        }
-                    }
-                    if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Ticked ones show in setlists.", wide) }
-                    itemsIndexed(videos, { _, v -> v.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "video" }) { i, video ->
-                        ReorderableItem(drag, video.id) {
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = Dim.navBar).underline().longPressDraggableHandle(onDragStopped = { saveVideos(videos) })
-                                    .clickable(onClickLabel = "Open in YouTube", role = Role.Button) { openLink(context, video.url) },
-                                Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.size(Dim.coverWide, Dim.touch).clip(Shapes.coverSmall).background(Brush.linearGradient(CoverInk.video)), Alignment.Center) {
-                                    Icon(Icons.Play, null, Modifier.size(Dim.iconSmall), CoverInk.cream)
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Text(video.label, color = Ui.c.text, style = Type.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("Opens in YouTube", color = Ui.c.muted, style = Type.small)
-                                }
-                                Tick(video.id !in song.data.hidden, "${video.label} shows in setlists", { show(video.id, it) })
-                                MenuHost(
-                                    listOfNotNull(
-                                        MenuItem("Change name or link") { linking = video },
-                                        MenuItem("Move earlier") { saveVideos(videos.moved(i, i - 1)) }.takeIf { i > 0 },
-                                        MenuItem("Move later") { saveVideos(videos.moved(i, i + 1)) }.takeIf { i < videos.lastIndex },
-                                        MenuItem("Remove link") { unlinking = video },
-                                    ),
-                                ) { IconBtn(Icons.More, "Options for ${video.label}", it, flushEnd) }
-                            }
-                        }
-                    }
-                    if (song.links.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Music apps", "Only here in the library, never in setlists or on stage.", wide) }
-                    items(song.links, { it.id }, { GridItemSpan(maxLineSpan) }, { "music" }) { link ->
-                        MusicCardRow(song, link, { openLink(context, link.url) }, { app.library.loadCard(song.id, link) }, { app.library.removeLink(song.id, link) })
-                    }
-                }
+                Box(Modifier.graphicsLayer { translationY = -lifted() }.onSizeChanged { headHeight = it.height }.then(ShareTouch).padding(horizontal = edge)) { Head() }
             }
             if (!wide) BottomBar { MainButton("Open notes", { onRead(null) }, Modifier.fillMaxWidth(), enabled = pages.isNotEmpty()) }
         }
         // Keeps the clock readable once the list has moved under it.
-        val moved by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 0 } }
+        val moved by remember(song.id) { derivedStateOf { lifted() > 0 } }
         if (behindClock && moved) Box(Modifier.fillMaxWidth().background(Ui.c.background.copy(alpha = .9f)).statusBarsPadding())
     }
 
@@ -389,6 +448,19 @@ fun SongScreen(
             app.library.updateSong(song.id) { s -> s.copy(audio = s.audio.map { if (it.id == track.id) it.copy(label = text.trim()) else it }) }
         }, { renaming = null }, canConfirm = text.isNotBlank(), body = { TextInput(text, { text = it }, "Name", focus = true) })
     }
+}
+
+/** Touches also reach what lies underneath, so the lists scroll and swipe from the head too. */
+private object ShareTouch : ModifierNodeElement<ShareTouch.Node>() {
+    class Node : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+        override fun onCancelPointerInput() = Unit
+        override fun sharePointerInputWithSiblings() = true
+    }
+    override fun create() = Node()
+    override fun update(node: Node) = Unit
+    override fun hashCode() = 0
+    override fun equals(other: Any?) = other === this
 }
 
 /** A song in a music app, as a card with its cover. The app's own cover stands in until the real one is there. */

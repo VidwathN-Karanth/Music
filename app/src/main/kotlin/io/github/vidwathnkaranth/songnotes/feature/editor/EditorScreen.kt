@@ -331,7 +331,8 @@ private fun CropView(source: Bitmap, edit: Edit, onChange: (List<List<Float>>) -
     Box(
         Modifier.fillMaxSize().onSizeChanged { size = it }.then(noBackSwipe)
             .semantics { contentDescription = "Crop corners. Drag to fit the page, or use Find edges" }
-            .pointerInput(toView) {
+            // Starts again after each change, because `corners` is a new copy then. Without it the next drag would move the old copy.
+            .pointerInput(toView, edit.corners) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val near = corners.indices.minBy { (view(corners[it]) - down.position).getDistance() }

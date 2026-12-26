@@ -20,6 +20,8 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Music apps | Not planned | Spotify, Apple Music and YouTube Music links as cards, library only | Never in setlists or on stage, so they have no tick |
 | Listen tab | Add buttons beside each list | All add buttons at the top, one "Add link" for every service | Below the lists the owner could not find them. Differs from `design/concert-hall/04` |
 | Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice. Recordings and videos keep theirs in view |
+| Notes and Listen | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
+| Adding in Listen | Buttons above the lists | Big buttons while a song has no music, then a slim bar below the list that never scrolls away | Songs come first, and the buttons stay easy to find |
 | Stage lock | Only page turns | Zoom works too, with a switch in Settings, on by default | Owner's choice. Menus stay locked either way |
 | Reader bars in landscape | Same as portrait | Slim, icon beside its name, on phones | Leaves the height to the notes |
 | Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
@@ -36,4 +38,5 @@ Agreed with the owner in December 2026 unless marked otherwise.
 - Link fields switch autocorrect off. It once turned `?i=` into `?I=`, which opened an album in place of the song.
 - After a touch, Android keeps the first arrow or page key for itself. `MainActivity.dispatchKeyEvent` recovers it, or the first pedal press would be lost.
 - When a phone stutters, Android skips finger positions. `readerTouch` therefore also counts the place where the finger lifts, or a quick swipe would be lost.
+- `pointerInput` keeps the first state it was given. State made with `remember(key)` is replaced when the key changes, so the finger would then move an old copy. This froze the crop corners in beta 5.
 - Do Not Disturb uses the app's own rule, so leaving the notes, or a crash, never leaves the phone silent.
