@@ -169,7 +169,7 @@ fun SetlistScreen(
     if (renaming) {
         var text by rememberSaveable { mutableStateOf(setlist.title) }
         Ask("Rename setlist", "", "Save", { renaming = false; app.library.updateSetlist(setlist.id) { it.copy(title = text.trim()) } }, { renaming = false },
-            canConfirm = text.isNotBlank(), body = { TextInput(text, { text = it }, "Name", fill = Ui.c.background) })
+            canConfirm = text.isNotBlank(), body = { TextInput(text, { text = it }, "Name", fill = Ui.c.background, focus = true) })
     }
     if (deleting) Ask("Delete “${setlist.title}”?", "Its songs stay in the library. The setlist goes to the trash for 30 days.", "Delete",
         { deleting = false; onDeleted(); app.library.deleteSetlist(setlist.id) }, { deleting = false })

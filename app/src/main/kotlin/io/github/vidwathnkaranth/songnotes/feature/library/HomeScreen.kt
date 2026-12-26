@@ -180,7 +180,7 @@ fun HomeScreen(
 fun NameDialog(title: String, hint: String, confirm: String, start: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(start) }
     Ask(title, "", confirm, { onDone(text.trim()) }, onDismiss, canConfirm = text.isNotBlank(), body = {
-        TextInput(text, { text = it }, hint, fill = Ui.c.background)
+        TextInput(text, { text = it }, hint, fill = Ui.c.background, focus = true)
     })
 }
 

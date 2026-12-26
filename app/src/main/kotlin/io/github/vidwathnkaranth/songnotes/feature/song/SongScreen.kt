@@ -234,7 +234,7 @@ fun SongScreen(
         Ask("Rename recording", "", "Save", {
             renaming = null
             app.library.updateSong(song.id) { s -> s.copy(audio = s.audio.map { if (it.id == track.id) it.copy(label = text.trim()) else it }) }
-        }, { renaming = null }, canConfirm = text.isNotBlank(), body = { TextInput(text, { text = it }, "Name", fill = Ui.c.background) })
+        }, { renaming = null }, canConfirm = text.isNotBlank(), body = { TextInput(text, { text = it }, "Name", fill = Ui.c.background, focus = true) })
     }
 }
 

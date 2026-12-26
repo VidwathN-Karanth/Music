@@ -37,6 +37,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -54,9 +57,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -101,7 +107,7 @@ fun LineButton(
         modifier.heightIn(min = if (small) Dim.buttonSmall else Dim.button).alpha(if (enabled) 1f else .45f).clip(Shapes.button)
             .background(if (selected) c.accent else Color.Transparent)
             .border(BorderStroke(Dim.stroke, if (selected) c.accent else c.muted), Shapes.button)
-            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = Dim.m),
+            .clickable(enabled, role = Role.Button, onClick = onClick).semantics { if (selected) this.selected = true }.padding(horizontal = Dim.m),
         Arrangement.spacedBy(Dim.s, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         leading?.invoke()
@@ -200,11 +206,18 @@ fun TextInput(
     value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
     fill: Color = Ui.c.card, icon: ImageVector? = null, outlined: Boolean = false,
     capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences, done: ImeAction = ImeAction.Done,
+    focus: Boolean = false,
 ) {
     val c = Ui.c
+    // Holds the cursor too, so it starts after the text and not before it.
+    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val shown = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
+    val focuser = remember { FocusRequester() }
+    if (focus) LaunchedEffect(Unit) { focuser.requestFocus() }
     val shape = Modifier.clip(Shapes.field).background(fill)
     BasicTextField(
-        value, onChange, modifier.fillMaxWidth().semantics { contentDescription = hint },
+        shown, { typed = it; if (it.text != value) onChange(it.text) },
+        modifier.fillMaxWidth().focusRequester(focuser).semantics { contentDescription = hint },
         textStyle = Type.body.copy(color = c.text), singleLine = true, cursorBrush = SolidColor(c.accent),
         keyboardOptions = KeyboardOptions(capitals, imeAction = done),
     ) { field ->

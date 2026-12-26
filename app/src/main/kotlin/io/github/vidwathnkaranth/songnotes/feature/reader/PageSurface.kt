@@ -226,10 +226,7 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
             event.changes.forEach { it.consume() }
             continue
         }
-        if (fingers == 0 || main == null) {
-            if (main != null) speed.addPointerInputChange(main)
-            break
-        }
+        if (main == null) break
         speed.addPointerInputChange(main)
         val dx = main.position.x - down.position.x
         val dy = main.position.y - down.position.y
@@ -254,6 +251,8 @@ suspend fun PointerInputScope.readerTouch(book: Book, zoom: Zoom, rules: () -> T
             zoom.change(1f, main.positionChange(), Offset.Zero, area)
             main.consume()
         }
+        // Checked last: when the phone stutters, the lift is the only event that knows how far the finger went.
+        if (fingers == 0) break
     }
     when {
         dir != 0 -> {
