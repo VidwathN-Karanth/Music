@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+const val SCAN_PAGE = "Scan page"
+
 /** The ways to add pages: photos, PDF files, and Google's scanner where the device has it. */
 @Composable
 fun pageSources(onPages: (List<Incoming>) -> Unit): List<MenuItem> {
@@ -46,9 +48,9 @@ fun pageSources(onPages: (List<Incoming>) -> Unit): List<MenuItem> {
         activity != null && GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity) == ConnectionResult.SUCCESS
     }
     return buildList {
-        add(MenuItem("Photos") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, isOrderedSelection = true)) })
-        add(MenuItem("PDF file") { files.launch(arrayOf("application/pdf", "image/*")) })
-        if (canScan) add(MenuItem("Scan page") {
+        add(MenuItem("Photos", Icons.Photos) { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, isOrderedSelection = true)) })
+        add(MenuItem("PDF file", Icons.Turning) { files.launch(arrayOf("application/pdf", "image/*")) })
+        if (canScan) add(MenuItem(SCAN_PAGE, Icons.Scan) {
             val options = GmsDocumentScannerOptions.Builder().setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
                 .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG).setGalleryImportAllowed(true).build()
             GmsDocumentScanning.getClient(options).getStartScanIntent(activity!!)

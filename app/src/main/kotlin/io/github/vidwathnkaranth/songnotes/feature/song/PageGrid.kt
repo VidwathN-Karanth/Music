@@ -10,8 +10,8 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.draw.alpha
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,17 +22,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +41,7 @@ import io.github.vidwathnkaranth.songnotes.core.design.MenuHost
 import io.github.vidwathnkaranth.songnotes.core.design.MenuItem
 import io.github.vidwathnkaranth.songnotes.core.design.PageThumb
 import io.github.vidwathnkaranth.songnotes.core.design.Shapes
+import io.github.vidwathnkaranth.songnotes.core.design.Stage
 import io.github.vidwathnkaranth.songnotes.core.design.Type
 import io.github.vidwathnkaranth.songnotes.core.design.Ui
 import io.github.vidwathnkaranth.songnotes.core.model.Edit
@@ -71,7 +69,7 @@ fun LazyGridItemScope.PageCell(
             val open = if (ticking) Modifier.toggleable(shown, role = Role.Checkbox, onValueChange = onShown)
             else if (onOpen != null) Modifier.clickable(onClickLabel = "Open notes here", role = Role.Button, onClick = onOpen) else Modifier
             Box {
-                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).alpha(if (shown) 1f else .45f).longPressDraggableHandle(onDragStarted = { onHold() }, onDragStopped = onDropped).then(open).clearAndSetSemantics {
+                PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).longPressDraggableHandle(onDragStarted = { onHold() }, onDragStopped = onDropped).then(open).clearAndSetSemantics {
                     contentDescription = name
                     if (onShown != null) stateDescription = if (shown) "Shows in setlists" else "Not in setlists"
                     if (ticking) {
@@ -83,6 +81,12 @@ fun LazyGridItemScope.PageCell(
                         if (onShown != null) onLongClick("Choose what shows in setlists") { onHold(); true }
                     }
                 })
+                // In words, not by fading the picture: a faded page looks as if its edits were lost.
+                if (!shown) Text(
+                    "Not in setlists",
+                    Modifier.align(Alignment.BottomCenter).padding(Dim.xs).background(Stage.background.copy(alpha = .8f), Shapes.row).padding(horizontal = Dim.s).clearAndSetSemantics {},
+                    color = Stage.text, style = Type.small, textAlign = TextAlign.Center,
+                )
                 if (ticking) Box(Modifier.align(Alignment.TopEnd).padding(Dim.xs)) { TickMark(shown) }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -106,18 +110,16 @@ fun LazyGridItemScope.PageCell(
     }
 }
 
-/** The dashed “Add page” place at the end. */
+/** The “Add page” button at the end: a small gold circle, as high as a page so it sits beside the pages. */
 @Composable
 fun AddCell(text: String, height: Dp, sources: List<MenuItem>) = MenuHost(sources) { open ->
-    val color = Ui.c.muted
-    Column(
-        Modifier.fillMaxWidth().height(height).clip(Shapes.page).drawBehind {
-            val w = Dim.stroke.toPx()
-            drawRoundRect(color, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 3, w * 2.4f))), cornerRadius = CornerRadius(Dim.s.toPx()))
-        }.clickable(role = Role.Button, onClick = open),
-        Arrangement.spacedBy(Dim.s, Alignment.CenterVertically), Alignment.CenterHorizontally,
-    ) {
-        Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.accent)
-        Text(text, color = Ui.c.text, style = Type.body, textAlign = TextAlign.Center)
+    Box(Modifier.fillMaxWidth().height(height), Alignment.Center) {
+        Column(
+            Modifier.clip(Shapes.card).clickable(role = Role.Button, onClick = open).padding(Dim.s),
+            Arrangement.spacedBy(Dim.s), Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(Dim.touch).background(Ui.c.accent, CircleShape), Alignment.Center) { Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.onAccent) }
+            Text(text, color = Ui.c.text, style = Type.body, textAlign = TextAlign.Center)
+        }
     }
 }

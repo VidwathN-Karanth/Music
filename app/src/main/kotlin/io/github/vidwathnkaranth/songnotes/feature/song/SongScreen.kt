@@ -50,6 +50,7 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material3.TextButton
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +93,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +114,7 @@ import io.github.vidwathnkaranth.songnotes.core.design.MenuItem
 import io.github.vidwathnkaranth.songnotes.core.design.ProgressLine
 import io.github.vidwathnkaranth.songnotes.core.design.RecordDot
 import io.github.vidwathnkaranth.songnotes.core.design.ScreenTitle
+import io.github.vidwathnkaranth.songnotes.core.design.Stage
 import io.github.vidwathnkaranth.songnotes.core.design.Tabs
 import io.github.vidwathnkaranth.songnotes.core.design.Tags
 import io.github.vidwathnkaranth.songnotes.core.design.TextInput
@@ -136,14 +139,14 @@ import sh.calvin.reorderable.rememberReorderableLazyGridState
 @Composable
 fun SongScreen(
     song: Song, wide: Boolean, onBack: (() -> Unit)?, onRead: (pageId: String?) -> Unit,
-    onEditPage: (Page) -> Unit, onLyrics: (web: Boolean) -> Unit, onImport: (List<Incoming>) -> Unit, onDeleted: () -> Unit,
+    onEditPage: (Page) -> Unit, onLyrics: (web: Boolean) -> Unit, onImport: (List<Incoming>) -> Unit, onDeleted: () -> Unit, listen: Boolean = false,
 ) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     LaunchedEffect(song.id) { app.sound.openedSong(song.id) }
     // Notes and Listen lie side by side, and a swipe or a tab slides from one to the other.
-    val sections = key(song.id) { rememberPagerState { 2 } }
+    val sections = key(song.id) { rememberPagerState(if (listen) 1 else 0) { 2 } }
     val still = LocalStillMotion.current
     // Holding a page brings up the boxes that say what setlists show.
     var choosing by rememberSaveable(song.id) { mutableStateOf(false) }
@@ -186,6 +189,9 @@ fun SongScreen(
     val addAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch { app.library.addAudio(song.id, uris) }
     }
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { app.library.setPicture(song.id, uri) }
+    }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) app.sound.startRecording(song.id) else app.library.say("Recording needs the microphone. You can allow it in the phone’s app settings.")
     }
@@ -214,7 +220,8 @@ fun SongScreen(
     val columns = if (wide) 4 else 3
     val pageHeight = if (wide) Dim.pageCardWide else Dim.pageCardSmall
     val edge = if (wide) Dim.xxl else Dim.gutter
-    val menu = listOf(MenuItem("Title and tags") { editing = true }, MenuItem("Delete song") { deleting = true })
+    val export = rememberExport()
+    val menu = listOf(MenuItem("Title and tags") { editing = true }, MenuItem("Export song") { export(song) }, MenuItem("Delete song") { deleting = true })
     val locked = song.readOnly
 
     // The dark cover reaches up behind the clock. Dark clock digits could not be read on it, so in the light look it starts lower.
@@ -227,20 +234,35 @@ fun SongScreen(
     fun lifted() = scrolled(notesList) + (scrolled(listenList) - scrolled(notesList)) * along()
 
     @Composable
+    fun PictureButton(tint: Color, fill: Color = Color.Transparent) {
+        if (locked) return
+        val choose = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        MenuHost(listOf(MenuItem("Change picture", onClick = choose), MenuItem("Remove picture") { scope.launch { app.library.setPicture(song.id, null) } })) { open ->
+            IconBtn(Icons.Photos, "Song picture", if (song.data.picture == null) choose else open, tint = tint, fill = fill)
+        }
+    }
+
+    @Composable
     fun Head() = Column {
         if (!wide) Box(Modifier.bleed(edge).heightIn(min = Dim.songHead)) {
-            Cover(song.id, song.title, Modifier.matchParentSize().meltDown(), RectangleShape)
+            Cover(song, Modifier.matchParentSize().meltDown(), RectangleShape, head = true)
             Column(Modifier.padding(horizontal = edge)) {
                 Row(Modifier.fillMaxWidth().then(if (behindClock) Modifier.statusBarsPadding() else Modifier), Arrangement.SpaceBetween) {
-                    if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack, flushStart, CoverInk.cream)
-                    MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd, CoverInk.cream) }
+                    if (onBack != null) IconBtn(Icons.Back, "Back to library", onBack, tint = CoverInk.cream, fill = Stage.background.copy(alpha = .4f))
+                    // Dark behind the buttons, because a note or a bright picture can lie right under them.
+                    val dim = Stage.background.copy(alpha = .4f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.s)) {
+                        PictureButton(CoverInk.cream, dim)
+                        MenuHost(menu) { IconBtn(Icons.More, "More options", it, tint = CoverInk.cream, fill = dim) }
+                    }
                 }
             }
             ScreenTitle(song.title, Modifier.align(Alignment.BottomStart).padding(start = edge, end = edge, top = Dim.titleDrop))
         } else {
-            Cover(song.id, song.title, Modifier.fillMaxWidth().height(Dim.songCard))
+            Cover(song, Modifier.fillMaxWidth().height(Dim.songCard), head = true)
             Row(Modifier.padding(top = Dim.m), verticalAlignment = Alignment.CenterVertically) {
                 ScreenTitle(song.title, Modifier.weight(1f))
+                PictureButton(Ui.c.text)
                 MenuHost(menu) { IconBtn(Icons.More, "More options", it, flushEnd) }
                 MainButton("Open notes", { onRead(null) }, Modifier.padding(start = Dim.m), enabled = pages.isNotEmpty())
             }
@@ -478,7 +500,7 @@ private fun MusicCardRow(song: Song, link: MusicLink, onOpen: () -> Unit, onLoad
             if (link.artist.isNotEmpty()) Text(link.artist, color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Opens in $service", color = Ui.c.accent, style = Type.small)
         }
-        MenuHost(listOf(MenuItem("Load card again", onLoad), MenuItem("Remove link", onRemove))) { IconBtn(Icons.More, "Options for $title", it) }
+        MenuHost(listOf(MenuItem("Load card again", onClick = onLoad), MenuItem("Remove link", onClick = onRemove))) { IconBtn(Icons.More, "Options for $title", it) }
     }
 }
 
@@ -536,10 +558,10 @@ private fun ReorderableCollectionItemScope.TrackRow(
         }
         MenuHost(
             listOfNotNull(
-                MenuItem("Rename", onRename),
+                MenuItem("Rename", onClick = onRename),
                 MenuItem("Move earlier") { onMove(-1) }.takeIf { index > 0 },
                 MenuItem("Move later") { onMove(1) }.takeIf { index < count - 1 },
-                MenuItem("Delete", onDelete),
+                MenuItem("Delete", onClick = onDelete),
             ),
         ) { IconBtn(Icons.More, "Options for ${track.label}", it, flushEnd) }
     }

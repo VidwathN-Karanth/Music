@@ -290,7 +290,7 @@ fun PickSongsScreen(setlist: Setlist?, songs: List<Song>, onClose: () -> Unit, o
                         Modifier.fillMaxWidth().clip(Shapes.cover).clickable(onClickLabel = "Add to the setlist", role = Role.Button) { add(song.id) }.padding(vertical = Dim.s),
                         Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
                     ) {
-                        Cover(song.id, song.title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall)
+                        Cover(song, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall)
                         Column(Modifier.weight(1f)) {
                             Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(if (song.id in ids) "In the playing order" else song.shownWith(null).summary(), color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)

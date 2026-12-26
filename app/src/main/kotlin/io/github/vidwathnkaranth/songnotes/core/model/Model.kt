@@ -6,9 +6,9 @@ import kotlinx.serialization.json.Json
 
 /**
  * Newest file format this build understands. Anything newer opens read-only.
- * 2 added lyrics, video links, music links and what shows in setlists. An app that only knows 1 would drop them on its next save.
+ * 2 added lyrics, video links, music links and what shows in setlists, 3 the song's own picture. An older app would drop them on its next save.
  */
-const val SCHEMA_VERSION = 2
+const val SCHEMA_VERSION = 3
 
 @OptIn(ExperimentalSerializationApi::class)
 val FileJson = Json {
@@ -38,6 +38,8 @@ data class SongFile(
     val links: List<MusicLink> = emptyList(),
     /** Ids of pages that setlists leave out. Every new page shows until it is unticked. */
     val hidden: Set<String> = emptySet(),
+    /** The user's own picture for the cover, a file in the song's folder. Null shows the drawn one. */
+    val picture: String? = null,
 ) {
     companion object { const val INHERIT = "inherit" }
 }
@@ -66,6 +68,9 @@ data class Edit(
     val restore: List<List<Float>> = emptyList(),
 ) {
     val isNothing get() = this == Edit()
+    /** False when the numbers cannot belong to a page, as in a damaged file. */
+    val isSound get() = (corners == null || corners.size == 4 && corners.all { it.size == 2 && it.all { n -> n in 0f..1f } }) && rotation in -3600f..3600f &&
+        restore.all { it.size % 2 == 1 && it.all { n -> n in -100f..100f } }
 }
 
 /** Names are written to `song.json` as they are, so never rename them. */

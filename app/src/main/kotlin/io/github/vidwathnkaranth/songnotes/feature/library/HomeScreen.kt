@@ -35,13 +35,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.CircleShape
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.selected
+import io.github.vidwathnkaranth.songnotes.feature.song.rememberExport
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +66,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.vidwathnkaranth.songnotes.LocalApp
 import io.github.vidwathnkaranth.songnotes.R
-import io.github.vidwathnkaranth.songnotes.core.design.Ask
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
 import io.github.vidwathnkaranth.songnotes.core.design.flushEnd
 import io.github.vidwathnkaranth.songnotes.core.design.EmptyNote
@@ -78,17 +82,16 @@ import io.github.vidwathnkaranth.songnotes.core.design.Ui
 import io.github.vidwathnkaranth.songnotes.core.design.VerticalLine
 import io.github.vidwathnkaranth.songnotes.core.design.count
 import io.github.vidwathnkaranth.songnotes.core.design.overline
+import io.github.vidwathnkaranth.songnotes.core.design.SCAN_PAGE
 import io.github.vidwathnkaranth.songnotes.core.design.pageSources
 import io.github.vidwathnkaranth.songnotes.core.design.setlistDate
 import io.github.vidwathnkaranth.songnotes.core.design.summary
-import io.github.vidwathnkaranth.songnotes.core.design.underline
 import io.github.vidwathnkaranth.songnotes.core.model.Setlist
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.settings.Settings
 import io.github.vidwathnkaranth.songnotes.core.settings.Sort
 import io.github.vidwathnkaranth.songnotes.core.storage.Incoming
 import io.github.vidwathnkaranth.songnotes.core.storage.LibraryState
-import kotlinx.coroutines.launch
 
 /** Songs matching every word of [query] in the title or a tag, in the chosen order. */
 fun arrange(songs: List<Song>, query: String, sort: Sort, opened: Map<String, Long>): List<Song> {
@@ -114,22 +117,22 @@ fun arrange(songs: List<Song>, query: String, sort: Sort, opened: Map<String, Lo
 @Composable
 fun HomeScreen(
     library: LibraryState.Ready, onSong: (String) -> Unit, onSetlist: (String) -> Unit, onSettings: () -> Unit,
-    onImport: (List<Incoming>) -> Unit, onNewSetlist: () -> Unit, made: MutableState<String?>, detail: @Composable (song: String?, setlist: String?) -> Unit,
+    onImport: (List<Incoming>) -> Unit, onNewSong: () -> Unit, onImportSong: (Uri) -> Unit, onNewSetlist: () -> Unit, made: MutableState<String?>, detail: @Composable (song: String?, setlist: String?) -> Unit,
 ) {
     val app = LocalApp.current
     val settings = app.settings.state.collectAsStateWithLifecycle().value ?: return
     var onSetlists by rememberSaveable { mutableStateOf(false) }
-    var newSong by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf(settings.query) }
-    val scope = rememberCoroutineScope()
     val expanded = LocalConfiguration.current.screenWidthDp >= Dim.expanded.value
     val songs = remember(library.songs, query, settings.sort, settings.opened) { arrange(library.songs, query, settings.sort, settings.opened) }
     val setlists = remember(library.setlists) { library.setlists.sortedWith(compareBy(nullsLast()) { it.data.date }) }
     // A setlist that was just made is the one to look at.
     LaunchedEffect(made.value) { made.value?.let { onSetlists = true; picked = it; made.value = null } }
     fun search(text: String) { query = text; app.settings.update { it.copy(query = text) } }
-    val sources = pageSources(onImport) + MenuItem("Empty song") { newSong = true }
+    val pickSong = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) onImportSong(uri) }
+    val export = rememberExport()
+    val sources = pageSources(onImport).filter { it.label == SCAN_PAGE } + MenuItem("Add song", onClick = onNewSong) + MenuItem("Import song") { pickSong.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
 
     if (expanded) {
         val shownSong = if (onSetlists) null else picked?.takeIf { library.song(it) != null } ?: songs.firstOrNull()?.id
@@ -144,13 +147,13 @@ fun HomeScreen(
                     if (onSetlists) {
                         items(setlists, { it.id }, { 1 }) { s -> PaneRow(null, s.title, setlistLine(s), s.id == shownSetlist) { picked = s.id } }
                     } else {
-                        items(songs, { it.id }, { 0 }) { s -> PaneRow(s.id, s.title, s.summary(), s.id == shownSong) { picked = s.id } }
+                        items(songs, { it.id }, { 0 }) { s -> MenuHost(songMenu(s, export)) { hold -> PaneRow(s, s.title, s.summary(), s.id == shownSong, hold) { picked = s.id } } }
                     }
                     if (!onSetlists && songs.isEmpty()) item { NoSongs(query) }
                     if (onSetlists && setlists.isEmpty()) item { NoSetlists() }
                 }
                 if (onSetlists) MainButton("New setlist", onNewSetlist, Modifier.fillMaxWidth(), Icons.Add)
-                else MenuHost(sources) { open -> MainButton("Add song", open, Modifier.fillMaxWidth(), Icons.Add) }
+                else MenuHost(sources, Modifier.align(Alignment.End)) { AddSong(it) }
             }
             VerticalLine()
             Box(Modifier.weight(1f).fillMaxHeight()) { detail(shownSong, shownSetlist) }
@@ -162,11 +165,11 @@ fun HomeScreen(
                     Box(Modifier.padding(horizontal = Dim.gutter)) { Header(onSettings) }
                     Staff(Modifier.fillMaxWidth().height(Dim.staffHead))
                     if (onSetlists) SetlistList(setlists, onSetlist)
-                    else SongGrid(songs, library.songs.size, query, ::search, settings, onSong)
+                    else SongGrid(songs, library.songs.size, query, ::search, settings, export, onSong)
                 }
                 val fab = Modifier.align(Alignment.BottomEnd).padding(Dim.gutter)
                 if (onSetlists) Fab("New setlist", fab, onNewSetlist)
-                else MenuHost(sources, fab) { open -> Fab("Add song", Modifier, open) }
+                else MenuHost(sources, fab) { AddSong(it) }
             }
             Row(Modifier.fillMaxWidth().background(Ui.c.card.copy(alpha = .6f)).overline().navigationBarsPadding().height(Dim.navBar)) {
                 NavItem("Library", Icons.Library, !onSetlists, Modifier.weight(1f)) { onSetlists = false }
@@ -175,18 +178,6 @@ fun HomeScreen(
         }
     }
 
-    if (newSong) NameDialog("New song", "Title", "Create", "", { newSong = false }) { name ->
-        newSong = false
-        scope.launch { app.library.createSong(name, emptyList(), emptyList())?.let { if (expanded) picked = it else onSong(it) } }
-    }
-}
-
-@Composable
-fun NameDialog(title: String, hint: String, confirm: String, start: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(start) }
-    Ask(title, "", confirm, { onDone(text.trim()) }, onDismiss, canConfirm = text.isNotBlank(), body = {
-        TextInput(text, { text = it }, hint, focus = true)
-    })
 }
 
 @Composable
@@ -195,8 +186,10 @@ private fun Header(onSettings: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrang
     IconBtn(Icons.Settings, "Settings", onSettings, flushEnd)
 }
 
+private fun songMenu(song: Song, export: (Song) -> Unit) = listOf(MenuItem("Export song") { export(song) })
+
 @Composable
-private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (String) -> Unit, settings: Settings, onSong: (String) -> Unit) {
+private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (String) -> Unit, settings: Settings, export: (Song) -> Unit, onSong: (String) -> Unit) {
     val app = LocalApp.current
     val state = rememberLazyGridState(settings.scrollItem, settings.scrollOffset)
     // Remembers the place even after the app was closed.
@@ -224,11 +217,15 @@ private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (Str
     ) {
         if (songs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { NoSongs(query) }
         items(songs, { it.id }, contentType = { 0 }) { song ->
-            Column(Modifier.clip(Shapes.page).clickable(role = Role.Button) { onSong(song.id) }.padding(bottom = Dim.xs)) {
-                Cover(song.id, song.title, Modifier.fillMaxWidth().height(Dim.songCard))
-                Spacer(Modifier.height(Dim.s))
-                Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(song.summary(), color = Ui.c.muted, style = Type.small)
+            MenuHost(songMenu(song, export)) { hold ->
+                Column(
+                    Modifier.fillMaxWidth().clip(Shapes.page).combinedClickable(role = Role.Button, onLongClickLabel = "Export song", onLongClick = hold) { onSong(song.id) }.padding(bottom = Dim.xs),
+                ) {
+                    Cover(song, Modifier.fillMaxWidth().height(Dim.songCard))
+                    Spacer(Modifier.height(Dim.s))
+                    Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(song.summary(), color = Ui.c.muted, style = Type.small)
+                }
             }
         }
     }
@@ -236,7 +233,7 @@ private fun SongGrid(songs: List<Song>, total: Int, query: String, onQuery: (Str
 
 @Composable
 private fun NoSongs(query: String) =
-    if (query.isBlank()) EmptyNote("Add your first song", "Choose photos of your notes, a PDF, or scan a page. Everything is copied into your library folder.")
+    if (query.isBlank()) EmptyNote("Add your first song", "Tap the plus to scan a page, or to name a song and then add photos, a PDF or lyrics. Everything is copied into your library folder.")
     else EmptyNote("Nothing found", "No title or tag contains “$query”.")
 
 @Composable
@@ -264,11 +261,12 @@ private fun SetlistList(setlists: List<Setlist>, onSetlist: (String) -> Unit) {
 private fun setlistLine(s: Setlist) = listOfNotNull(setlistDate(s.data.date), count(s.data.songs.size, "song")).joinToString(", ")
 
 @Composable
-private fun PaneRow(song: String?, title: String, detail: String, on: Boolean, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Shapes.cover).background(if (on) Ui.c.card else Color.Transparent).selectable(on, onClick = onClick).padding(Dim.s),
+private fun PaneRow(song: Song?, title: String, detail: String, on: Boolean, onHold: (() -> Unit)? = null, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Shapes.cover).background(if (on) Ui.c.card else Color.Transparent).semantics { selected = on }
+        .combinedClickable(onLongClickLabel = "Export song".takeIf { onHold != null }, onLongClick = onHold, onClick = onClick).padding(Dim.s),
     Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
 ) {
-    if (song != null) Cover(song, title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) else Medal(Icons.Setlists)
+    if (song != null) Cover(song, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) else Medal(Icons.Setlists)
     Column {
         Text(title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(detail, color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -292,6 +290,12 @@ private fun PermissionCard(settings: Settings) {
         MainButton("Fix", { needs.ask(need) }, small = true)
     }
 }
+
+@Composable
+private fun AddSong(onClick: () -> Unit) = Box(
+    Modifier.shadow(Dim.s, CircleShape).size(Dim.button).background(Ui.c.accent, CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "Add a song" },
+    Alignment.Center,
+) { Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.onAccent) }
 
 @Composable
 private fun Fab(text: String, modifier: Modifier, onClick: () -> Unit) = Row(

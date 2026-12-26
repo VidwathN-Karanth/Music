@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.content.FileProvider
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -244,6 +245,35 @@ class Library(
         if (failed) scan()
     }
 
+    /** Packs a song into one file that other apps may read. Only the last one is kept. */
+    suspend fun exportSong(id: String): Uri? {
+        val song = ready?.song(id) ?: return null
+        return copying("Exporting “${song.title}”") {
+            if (song.readOnly) throw IOException(READ_ONLY)
+            val folder = File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }
+            val file = File(folder, LibraryStore.safeName(song.title).ifEmpty { "Song" } + ".zip")
+            file.outputStream().use { store.exportSong(song, it) }
+            FileProvider.getUriForFile(context, context.packageName + ".export", file)
+        }
+    }
+
+    private fun openSong(uri: Uri) = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+
+    /** What an exported song holds, or null after saying why it cannot be imported. */
+    suspend fun peekSong(uri: Uri): SongFile? = withContext(Dispatchers.IO) {
+        try {
+            openSong(uri).use(store::peekSong)
+        } catch (e: FileNotFoundException) { say("This file can’t be opened any more. Choose it again."); null
+        } catch (e: IOException) { say(explain(e, "This file can’t be read.")); null
+        } catch (_: SecurityException) { say("This file can’t be opened any more. Choose it again."); null }
+    }
+
+    /** Returns the new song's id. */
+    suspend fun importSong(uri: Uri): String? = copying("Importing the song") {
+        if (store.readOnly) throw IOException(READ_ONLY)
+        store.importSong { openSong(uri) }.also(::replace).id
+    }
+
     /** Returns the new song's id, or null when it could not be saved. */
     suspend fun createSong(title: String, tags: List<String>, pages: List<Incoming>): String? = copying("Adding “$title”") {
         val files = pages.distinctBy { it.uri }
@@ -272,6 +302,19 @@ class Library(
         change(id, "audio", listOf(NewFile(take.name) { take.inputStream() })) { now, names ->
             now.copy(audio = now.audio + AudioTrack(newId(), "audio/${names[0]}", names[0].substringBeforeLast('.'), System.currentTimeMillis(), durationMs))
         }
+    } ?: false
+
+    /** Copies a photo into the song as its cover, or goes back to the drawn cover when [uri] is null. */
+    suspend fun setPicture(id: String, uri: Uri?): Boolean = copying(if (uri == null) "Removing the picture" else "Saving the picture") {
+        val song = ready?.song(id) ?: throw IOException("This song is no longer in the library.")
+        if (song.readOnly) throw IOException(READ_ONLY)
+        // A new name each time, so an old picture with the same name is never shown from memory.
+        val file = uri?.let {
+            val type = context.contentResolver.getType(it)?.substringAfter('/')?.replace("jpeg", "jpg") ?: "jpg"
+            newFile(Incoming(newId(), it, "${LibraryStore.PICTURE}${newId().take(8)}.$type"))
+        }
+        replace(store.savePicture(song, file) { ready?.song(id)?.data ?: song.data })
+        true
     } ?: false
 
     /** Saves lyrics as pages, in place of the file [old] or after the last page. */
@@ -450,7 +493,7 @@ class Library(
             (it as? ErrnoException)?.errno == OsConstants.ENOSPC || it.message?.contains("ENOSPC") == true ||
                 it.message?.contains("No space left") == true
         }
-        return if (full) "The device is full. Free some space, then try again. Nothing was changed." else fallback
+        return if (full) "The device is full. Free some space, then try again. Nothing was changed." else (e as? Told)?.message ?: fallback
     }
 
     private companion object {

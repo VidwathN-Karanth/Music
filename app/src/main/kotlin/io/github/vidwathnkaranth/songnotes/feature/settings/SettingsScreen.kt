@@ -213,7 +213,7 @@ fun TrashScreen(onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().heightIn(min = Dim.row).underline(), Arrangement.spacedBy(Dim.s), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(item.title, color = Ui.c.text, style = Type.song)
-                        val kind = when (item.kind) { Trashed.Kind.song -> "Song"; Trashed.Kind.setlist -> "Setlist"; Trashed.Kind.page -> "Page"; Trashed.Kind.audio -> "Recording" }
+                        val kind = when (item.kind) { Trashed.Kind.song -> "Song"; Trashed.Kind.setlist -> "Setlist"; Trashed.Kind.page -> "Page"; Trashed.Kind.audio -> "Recording"; Trashed.Kind.picture -> "Picture" }
                         Text("$kind, deleted ${day(item.deletedAt)}", color = Ui.c.muted, style = Type.small)
                     }
                     LineButton("Put back", { scope.launch { app.library.restore(item); items = app.library.trash() } }, small = true)

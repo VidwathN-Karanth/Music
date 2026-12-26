@@ -99,8 +99,22 @@ class LyricsTest {
         assertEquals("a one\nb two\nc three\nd four", lyricsFrom(Jsoup.parse(html)))
     }
 
+    @Test fun `notation hidden in a page is read, broken at the bars, with the words under their svaras`() {
+        val raw = "# My so\u0304ng\n\n*Ragam:* Test   \n\n### Arohana\n\n    tala pattern = ,\n    aksharas = 4\n    S r g S+\n\n## Pallavi\n\n" +
+            "    tala pattern = || ,, ,, ,, ,, | ,, ,, | ,, ,, ||\n    aksharas per line = 16\n    \n" +
+            "    > 1.\n    a1 a2 a3 a4 a5 a6 a7 a8 b1 b2 b3 b4 c1 c2 c3 c4\n    r1 r2 r3 r4 r5 r6 r7 r8 s1 s2 s3 s4 t1 t2 t3 t4\n    \n    too short\n"
+        val hidden = java.util.Base64.getEncoder().encodeToString(java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20").toByteArray())
+        val html = "<div><p>Show as .</p></div><script type='text/plain' id='notation'>$hidden</script>"
+        assertEquals(
+            "My s\u014Dng\n\nRagam: Test\n\nArohana\nS r g S+\n\nPallavi\n1.\n" +
+                "a1 a2 a3 a4 a5 a6 a7 a8 |\nr1 r2 r3 r4 r5 r6 r7 r8\nb1 b2 b3 b4 | c1 c2 c3 c4 ||\ns1 s2 s3 s4 t1 t2 t3 t4\n\ntoo short",
+            lyricsFrom(Jsoup.parse(html)),
+        )
+        assertTrue("a page that hides something else is read as before", lyricsFrom(Jsoup.parse("<p>one</p><script type='text/plain' id='notation'>%%%</script>")).contains("one"))
+    }
+
     @Test fun `parts and leftovers of the website are recognised`() {
-        for (s in listOf("Pallavi", "anupallavi:", "Charanam 2", "[Chorus]", "(Charana)", "Chitte Swara")) assertTrue(s, isPartName(s))
+        for (s in listOf("Pallavi", "anupallavi:", "Charanam 2", "[Chorus]", "(Charana)", "Chitte Swara", "Caranam", "Muktayisvaram", "Cittasvaram", "Avarohana")) assertTrue(s, isPartName(s))
         for (s in listOf("pallavi begins here", "", "river")) assertFalse(s, isPartName(s))
         for (s in listOf("Share this page  Print", "© 2024 Someone", "www.example.org", " Home")) assertTrue(s, looksExtra(s))
         assertFalse(looksExtra("red river runs over the hill"))

@@ -3,6 +3,7 @@ package io.github.vidwathnkaranth.songnotes.core.storage
 import java.time.format.DateTimeFormatter
 import java.time.LocalDateTime
 import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
+import io.github.vidwathnkaranth.songnotes.core.model.Edit
 import io.github.vidwathnkaranth.songnotes.core.model.FileJson
 import io.github.vidwathnkaranth.songnotes.core.model.LibraryFile
 import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
@@ -14,25 +15,37 @@ import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import io.github.vidwathnkaranth.songnotes.core.model.isLyrics
 import io.github.vidwathnkaranth.songnotes.core.model.lyricPages
+import io.github.vidwathnkaranth.songnotes.core.model.musicLink
+import io.github.vidwathnkaranth.songnotes.core.model.youtubeLink
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.EOFException
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipException
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 fun newId(): String = UUID.randomUUID().toString()
+
+/** A problem described in words for the user. */
+class Told(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** A file waiting to be copied into a song. */
 class NewFile(val name: String, val open: () -> InputStream)
 
 /** One thing in the trash. [name] is the file or folder name inside `.trash`. */
 data class Trashed(val name: String, val deletedAt: Long, val kind: Kind, val songId: String?, val title: String) {
-    enum class Kind { song, setlist, page, audio }
+    enum class Kind { song, setlist, page, audio, picture }
 }
 
 /**
@@ -102,7 +115,7 @@ class LibraryStore(
         }
         val audio = files("$path/audio").map { AudioTrack(newId(), "audio/$it", it.substringBeforeLast('.'), now()) }
         if (pages.isEmpty() && audio.isEmpty() && SONG !in names) return null
-        val song = SongFile(id = newId(), title = folder, added = now(), pages = pages, audio = audio)
+        val song = SongFile(id = newId(), title = folder, added = now(), pages = pages, audio = audio, picture = files("$path/covers").lastOrNull { it.startsWith(PICTURE) }?.let { "covers/$it" })
         if (!readOnly) {
             if (SONG in names) tree.move("$path/$SONG", "$path/song.damaged.${now()}.json")
             tree.writeText("$path/$SONG", encode(SongFile.serializer(), song))
@@ -236,6 +249,89 @@ class LibraryStore(
         return done
     }
 
+    // ---- export and import ----
+
+    /** Every file the song needs, as a path inside its folder. */
+    private fun filesOf(data: SongFile) =
+        (data.pages.map { it.file } + data.audio.map { it.file } + data.links.mapNotNull { it.cover } + listOfNotNull(data.picture)).distinct()
+
+    /** Packs the whole song into a zip file. What setlists show is the sender's own choice, so it stays behind. */
+    fun exportSong(song: Song, out: OutputStream) = ZipOutputStream(out).use { zip ->
+        zip.setLevel(Deflater.BEST_SPEED)  // photos and recordings are already small
+        zip.putNextEntry(ZipEntry(SONG))
+        zip.write(encode(SongFile.serializer(), song.data.copy(schemaVersion = SCHEMA_VERSION, hidden = emptySet())).encodeToByteArray())
+        for (file in filesOf(song.data)) {
+            zip.putNextEntry(ZipEntry(file))
+            val input = try { tree.open("${song.path}/$file") } catch (e: FileNotFoundException) { throw Told("“${file.leaf()}” is missing from this song’s folder, so the song was not exported.", e) }
+            input.use { it.copyTo(zip, 256 * 1024) }
+        }
+    }
+
+    /**
+     * Reads what an exported song holds, without adding it. Somebody else made this file, so nothing in it is trusted:
+     * names must stay inside the song's folder, links must lead where they say, and every id is new.
+     */
+    fun peekSong(input: InputStream): SongFile {
+        val text = try {
+            ZipInputStream(input).use { zip ->
+                generateSequence { zip.nextEntry }.take(MOST_FILES).firstOrNull { it.name == SONG }?.let {
+                    val part = ByteArray(MOST_TEXT)
+                    var size = 0
+                    while (size < part.size) { val n = zip.read(part, size, part.size - size); if (n < 0) break; size += n }
+                    if (size == part.size) null else part.decodeToString(0, size)
+                }
+            }
+        } catch (_: IllegalArgumentException) { null } catch (_: ZipException) { null } ?: throw Told(NOT_A_SONG)
+        val sent = when (val read = parse(SongFile.serializer(), text)) {
+            is Parsed.Good -> read.value
+            is Parsed.Newer -> throw Told("This song was exported by a newer version of the app. Update the app, then import it again.")
+            Parsed.Damaged -> throw Told(NOT_A_SONG)
+        }
+        fun ok(file: String, dir: String) = file.startsWith("$dir/") && file.count { it == '/' } == 1 && '\\' !in file && file.leaf() !in listOf("", ".", "..")
+        if (!sent.pages.all { ok(it.file, "pages") } || !sent.audio.all { ok(it.file, "audio") } ||
+            !(sent.links.mapNotNull { it.cover } + listOfNotNull(sent.picture)).all { ok(it, "covers") } || filesOf(sent).size > MOST_FILES
+        ) throw Told(NOT_A_SONG)
+        return SongFile(
+            id = newId(), title = sent.title.trim().take(200).ifEmpty { "Song" }, tags = sent.tags.take(50), added = now(),
+            orientation = sent.orientation, timerSeconds = sent.timerSeconds.coerceIn(5, 3600), picture = sent.picture,
+            pages = sent.pages.map { it.copy(id = newId(), edit = it.edit?.takeIf(Edit::isSound)) }, audio = sent.audio.map { it.copy(id = newId()) },
+            videos = sent.videos.mapNotNull { v -> youtubeLink(v.url)?.let { v.copy(id = newId(), url = it) } },
+            links = sent.links.mapNotNull { l -> musicLink(l.url)?.let { l.copy(id = newId(), url = it) } },
+        )
+    }
+
+    /** Adds an exported song as a new one. [open] is called twice. On any failure nothing is left behind. */
+    fun importSong(open: () -> InputStream): Song {
+        val data = open().use(::peekSong)
+        val folder = freeName(SONGS, safeName(data.title).ifEmpty { "Song" })
+        val path = "$SONGS/$folder"
+        val missing = filesOf(data).toMutableSet()
+        tree.makeFolder(SONGS)
+        try {
+            tree.makeFolder(path)
+            missing.map { it.parent() }.distinct().forEach { tree.makeFolder("$path/$it") }
+            var room = MOST_BYTES
+            ZipInputStream(open()).use { zip ->
+                // Only files the song asks for are written. Anything else in the zip is ignored.
+                for (entry in generateSequence { zip.nextEntry }) if (missing.remove(entry.name)) tree.write("$path/${entry.name}") { out ->
+                    val part = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = zip.read(part)
+                        if (n < 0) break
+                        room -= n
+                        if (room < 0) throw Told("This song is too big to import.")
+                        out.write(part, 0, n)
+                    }
+                }
+            }
+            if (missing.isNotEmpty()) throw Told(CUT_OFF)
+            return Song(folder, data).also(::saveSong)
+        } catch (e: Throwable) {
+            quietly { tree.delete(path) }
+            throw if (e is ZipException || e is EOFException || e is IllegalArgumentException) Told(CUT_OFF, e) else e
+        }
+    }
+
     fun createSetlist(data: SetlistFile): Setlist {
         tree.makeFolder(SETLISTS)
         val base = safeName(data.title).ifEmpty { "Setlist" }
@@ -280,6 +376,15 @@ class LibraryStore(
         return next
     }
 
+    /** Sets the song's own picture, or takes it away when [picture] is null. The old one goes to the trash once the song is saved. */
+    fun savePicture(song: Song, picture: NewFile?, latest: () -> SongFile = { song.data }): Song {
+        val old = song.data.picture
+        val next = if (picture != null) addFiles(song, "covers", listOf(picture)) { _, names -> latest().copy(picture = "covers/${names[0]}") }
+        else song.copy(data = song.data.copy(picture = null)).also(::saveSong)
+        if (old != null) quietly { trash("${song.path}/$old", Trashed.Kind.picture, song.id, old.leaf()) }
+        return next
+    }
+
     /** The cover is only a copy of what the music service shows, so it does not go to the trash. */
     fun removeLink(song: Song, link: MusicLink): Song {
         val next = song.copy(data = song.data.copy(links = song.links.filter { it.id != link.id }))
@@ -312,19 +417,22 @@ class LibraryStore(
         when (item.kind) {
             Trashed.Kind.song -> tree.move(from, "$SONGS/${freeName(SONGS, name)}")
             Trashed.Kind.setlist -> tree.move(from, "$SETLISTS/${freeName(SETLISTS, name)}")
-            Trashed.Kind.page, Trashed.Kind.audio -> {
+            Trashed.Kind.page, Trashed.Kind.audio, Trashed.Kind.picture -> {
                 val song = songs.find { it.id == item.songId }
                     ?: throw IOException("Restore the song first, then this file.")
-                val sub = if (item.kind == Trashed.Kind.page) "pages" else "audio"
+                val sub = when (item.kind) { Trashed.Kind.page -> "pages"; Trashed.Kind.audio -> "audio"; else -> "covers" }
                 val free = freeName("${song.path}/$sub", name)
                 tree.move(from, "${song.path}/$sub/$free")
                 val file = "$sub/$free"
-                val data = if (item.kind == Trashed.Kind.audio) {
-                    song.data.copy(audio = song.audio + AudioTrack(newId(), file, free.substringBeforeLast('.'), now()))
-                } else {
-                    song.data.copy(pages = song.pages + pagesOf("${song.path}/$file", file))
+                val data = when (item.kind) {
+                    Trashed.Kind.audio -> song.data.copy(audio = song.audio + AudioTrack(newId(), file, free.substringBeforeLast('.'), now()))
+                    Trashed.Kind.page -> song.data.copy(pages = song.pages + pagesOf("${song.path}/$file", file))
+                    else -> song.data.copy(picture = file)
                 }
                 saveSong(song.copy(data = data))
+                // The two pictures change places.
+                val old = song.data.picture
+                if (item.kind == Trashed.Kind.picture && old != null) quietly { trash("${song.path}/$old", Trashed.Kind.picture, song.id, old.leaf()) }
             }
         }
     }
@@ -386,7 +494,13 @@ class LibraryStore(
         const val SONG = "song.json"
         const val BACKUP = "song.json.bak"
         const val TRASH_DAYS = 30
+        const val PICTURE = "Picture "
         private const val SEP = "~"
+        private const val MOST_FILES = 5_000
+        private const val MOST_TEXT = 8_000_000
+        private const val MOST_BYTES = 4_000_000_000L
+        private const val NOT_A_SONG = "This is not a song exported from this app."
+        private const val CUT_OFF = "This song file is not complete. Ask for it again."
 
         fun String.isPdf() = endsWith(".pdf", ignoreCase = true)
 

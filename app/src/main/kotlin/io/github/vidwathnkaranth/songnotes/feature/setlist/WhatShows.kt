@@ -1,7 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.feature.setlist
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -27,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.vidwathnkaranth.songnotes.LocalApp
@@ -128,7 +126,7 @@ private fun Part(name: String, on: Boolean, onChange: (Boolean) -> Unit, picture
         Arrangement.spacedBy(Dim.l), Alignment.CenterVertically,
     ) {
         TickMark(on)
-        Box(Modifier.alpha(if (on) 1f else .45f)) { picture() }
+        picture()
         Text(name, color = if (on) Ui.c.text else Ui.c.muted, style = Type.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     end()

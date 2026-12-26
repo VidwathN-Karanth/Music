@@ -252,7 +252,7 @@ fun TextInput(
     }
 }
 
-class MenuItem(val label: String, val onClick: () -> Unit)
+class MenuItem(val label: String, val icon: ImageVector? = null, val onClick: () -> Unit)
 
 /** A button that opens a short list of actions. [anchor] receives the function that opens it. */
 @Composable

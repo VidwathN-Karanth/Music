@@ -3,6 +3,9 @@ package io.github.vidwathnkaranth.songnotes.core.model
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
+import java.net.URLDecoder
+import java.text.Normalizer
+import java.util.Base64
 
 const val LYRICS_LINES = 16
 private const val LINE_LETTERS = 34
@@ -30,7 +33,7 @@ fun lyricPages(text: String): List<String> {
     return pages.map { it.joinToString("\n").trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("") }
 }
 
-private val PART = Regex("(anu)?pallavi|(chitte ?)?swaram?s?|charana(m|ms)?|chorus|verse|bridge|refrain|intro|outro", RegexOption.IGNORE_CASE)
+private val PART = Regex("(anu)?pallavi|(chitt?[ea] ?|citta ?|mukh?ta+yi ?)?s[wv]aram?s?|ch?arana(m|ms)?|a(va)?rohanam?|chorus|verse|bridge|refrain|intro|outro", RegexOption.IGNORE_CASE)
 
 /** “Pallavi”, “Charanam 2:” and the like, which are drawn in red. */
 fun isPartName(line: String) = PART.matches(line.trim().trimEnd(':', '.', '-', ' ', ']', ')').trimStart('[', '(').replace(Regex("[ .]*\\d+$"), ""))
@@ -52,6 +55,7 @@ fun looksExtra(line: String) = line.length > 160 || EXTRA.containsMatchIn(line) 
  * ponytail: a guess, never perfect. The user checks the text before it is saved.
  */
 fun lyricsFrom(page: Document): String {
+    hiddenNotation(page)?.let { return it }
     val body = page.body()
     body.select(JUNK).remove()
     val named = body.select("[data-lyrics-container],[class~=(?i)lyric],[id~=(?i)lyric]").filter { e -> e.parents().none { p -> named(p) } }
@@ -67,6 +71,54 @@ fun lyricsFrom(page: Document): String {
         repeat(3) { box?.let { score.merge(it, worth * share, Float::plus); box = it.parent() }; share *= .6f }
     }
     return tidy(plain(score.maxByOrNull { it.value }?.key ?: body))
+}
+
+/** Patantara draws its notation with a script, from text hidden in the page: URL-encoded, then base64. */
+private fun hiddenNotation(page: Document): String? = page.selectFirst("script#notation[type=text/plain]")?.let { box ->
+    runCatching { notationText(URLDecoder.decode(Base64.getMimeDecoder().decode(box.data()).decodeToString().replace("+", "%2B"), "UTF-8")) }.getOrNull()
+}?.takeIf { it.isNotBlank() }
+
+private val SETTING = Regex("([a-z][a-z ]*?) *= *(.*)", RegexOption.IGNORE_CASE)
+private const val ROW_BEATS = 8
+
+/**
+ * Svaras with their words below. The tala pattern, such as “|| ,, ,, | ,, ||”, has one comma for each beat of a line,
+ * so long lines can be broken at the bars and each part keeps its own words under it.
+ */
+internal fun notationText(raw: String): String {
+    var bars = emptyList<Int>()
+    val out = StringBuilder()
+    fun clean(line: String) = line.trim().trimStart('#', '>', ' ').replace("*", "")
+    raw.replace("\r", "").split(Regex("\n[ \t]*\n")).forEach { block ->
+        val lines = block.lines().filter { line ->
+            val setting = SETTING.matchEntire(line.trim())
+            if (setting?.groupValues?.get(1) == "tala pattern") bars = setting.groupValues[2].split('|').map { bar -> bar.count { it == ',' } }.filter { it > 0 }
+            line.isNotBlank() && setting == null
+        }
+        val beats = lines.map { it.trim().split(Regex("\\s+")) }
+        // Remarks such as “> 1.” may stand above the svaras.
+        val first = beats.indexOfFirst { bars.size > 1 && it.size == bars.sum() }
+        val music = if (first >= 0) beats.drop(first) else emptyList()
+        val fits = music.isNotEmpty() && music.all { it.size == bars.sum() }
+        (if (fits) lines.take(first) else lines).forEach { out.append(clean(it)).append('\n') }
+        if (fits) {
+            var bar = 0; var at = 0
+            while (bar < bars.size) {
+                val row = mutableListOf(bars[bar++])
+                while (bar < bars.size && row.sum() + bars[bar] <= ROW_BEATS) row += bars[bar++]
+                music.forEachIndexed { i, line ->
+                    var from = at
+                    val parts = row.map { n -> line.subList(from, from + n).joinToString(" ").also { from += n } }
+                    out.append(if (i > 0) parts.joinToString(" ") else parts.joinToString(" | ") + if (bar < bars.size) " |" else " ||").append('\n')
+                }
+                at += row.sum()
+            }
+        }
+        // A heading stays with what follows it.
+        if (lines.isNotEmpty() && !(lines.size == 1 && lines[0].startsWith("##"))) out.append('\n')
+    }
+    // One sign per letter, because fonts draw a loose accent badly.
+    return tidy(Normalizer.normalize(out, Normalizer.Form.NFC))
 }
 
 private fun named(e: Element) = e.hasAttr("data-lyrics-container") || "lyric" in e.className().lowercase() || "lyric" in e.id().lowercase()

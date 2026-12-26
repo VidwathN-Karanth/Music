@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.core.storage.Told
 import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
 import io.github.vidwathnkaranth.songnotes.core.model.shownWith
 import io.github.vidwathnkaranth.songnotes.core.model.Video
@@ -275,6 +276,82 @@ class LibraryStoreTest {
         assertEquals(0, File(root, "Songs/Vatapi/covers").list()!!.size)
         assertEquals(song, store.saveCard(song, link, file("Late.jpg")))
         assertEquals(song, store.loadSong("Vatapi"))
+    }
+
+    @Test fun `a song's own picture survives a new app, a cut-off save, a full disk and a rebuild`() {
+        val plain = newSong()
+        val covers = File(root, "Songs/Vatapi/covers")
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 0)).savePicture(plain, file("Picture a.jpg")) }
+        assertEquals(plain, store.loadSong("Vatapi"))
+
+        val first = store.savePicture(plain, file("Picture a.jpg"))
+        assertEquals("covers/Picture a.jpg", first.data.picture)
+        assertEquals(first, storeOn(FileTree(root)).loadSong("Vatapi"))
+        store.saveSong(first.copy(data = first.data.copy(title = "Later")))
+        songJson().writeText(songJson().readText().take(60))
+        assertEquals(first, store.loadSong("Vatapi"))
+
+        // The old picture is in the trash, and putting it back swaps the two.
+        val second = store.savePicture(first, file("Picture b.jpg"))
+        assertEquals(listOf("Picture b.jpg"), covers.list()!!.toList())
+        store.restore(store.listTrash().single(), listOf(second))
+        assertEquals("covers/Picture a.jpg", store.loadSong("Vatapi")!!.data.picture)
+        assertEquals("Picture b.jpg", store.listTrash().single().title)
+
+        songJson().delete(); File(root, "Songs/Vatapi/song.json.bak").delete()
+        val rebuilt = store.loadSong("Vatapi")!!
+        assertEquals("covers/Picture a.jpg", rebuilt.data.picture)
+        assertNull(store.savePicture(rebuilt, null).data.picture)
+        assertEquals(0, covers.list()!!.size)
+    }
+
+    private fun zip(vararg entries: Pair<String, String>) = java.io.ByteArrayOutputStream().also { out ->
+        java.util.zip.ZipOutputStream(out).use { z -> entries.forEach { (name, text) -> z.putNextEntry(java.util.zip.ZipEntry(name)); z.write(text.encodeToByteArray()) } }
+    }.toByteArray()
+
+    @Test fun `an exported song arrives whole, without the sender's setlist ticks`() {
+        var song = store.savePicture(newSong(), file("Picture a.jpg"))
+        song = store.addFiles(song, "audio", listOf(file("class.m4a"))) { data, names -> data.copy(audio = names.map { AudioTrack("a1", "audio/$it", "Class") }) }
+        song = store.saveLyrics(song, null, "red river\nblue bird")
+        song = song.copy(data = song.data.copy(
+            hidden = setOf("id-a.jpg"), videos = listOf(Video("v", "https://youtu.be/abc", "First")), links = listOf(MusicLink("m", "https://open.spotify.com/track/1", "Hill")),
+            pages = song.pages.map { if (it.id == "id-b.jpg") it.copy(edit = Edit(rotation = 90f, mode = CleanMode.clean)) else it },
+        ))
+        store.saveSong(song)
+        val sent = java.io.ByteArrayOutputStream().also { store.exportSong(song, it) }.toByteArray()
+
+        val otherRoot = temp.newFolder("other")
+        val other = storeOn(FileTree(otherRoot)).apply { openOrCreate() }
+        val got = other.importSong { sent.inputStream() }
+        assertEquals(got, storeOn(FileTree(otherRoot)).loadSong("Vatapi"))
+        assertEquals(emptySet<String>(), got.data.hidden)
+        assertEquals(song.pages.map { it.file to it.edit }, got.pages.map { it.file to it.edit })
+        assertEquals(listOf("Class", "First", "Hill", song.data.picture), listOf(got.audio[0].label, got.videos[0].label, got.links[0].title, got.data.picture))
+        for (f in listOf("pages/b.jpg", "audio/class.m4a", got.data.picture!!)) assertEquals(File(root, "Songs/Vatapi/$f").readText(), File(otherRoot, "Songs/Vatapi/$f").readText())
+        // The sender importing it again gets a second song with ids of its own.
+        val again = store.importSong { sent.inputStream() }
+        assertEquals("Vatapi 2", again.folder)
+        assertTrue((again.pages.map { it.id } + again.id).none { it in song.pages.map { p -> p.id } + song.id })
+    }
+
+    @Test fun `a bad song file adds nothing`() {
+        val song = newSong()
+        val whole = java.io.ByteArrayOutputStream().also { store.exportSong(song, it) }.toByteArray()
+        val json = songJson().readText()
+        val bad = listOf(
+            "text".encodeToByteArray(), zip("other.txt" to "x"), zip("song.json" to "{"), whole.copyOf(whole.size / 2), zip("song.json" to json),
+            zip("song.json" to json.replace("pages/a.jpg", "pages/../../../escape.jpg"), "pages/../../../escape.jpg" to "x", "pages/b.jpg" to "x"),
+            zip("song.json" to json.replace("\"schemaVersion\": $SCHEMA_VERSION", "\"schemaVersion\": 99")),
+        )
+        for (b in bad) assertThrows(Told::class.java) { store.importSong { b.inputStream() } }
+        assertThrows(IOException::class.java) { storeOn(FullAfter(FileTree(root), writes = 1)).importSong { whole.inputStream() } }
+        assertEquals(listOf("Vatapi"), File(root, "Songs").list()!!.toList())
+        assertFalse(File(root, "escape.jpg").exists())
+
+        val odd = json.replace("\"title\": \"Vatapi\"", "\"title\": \"../Up\", \"videos\": [{\"id\": \"v\", \"url\": \"https://bad.example/x\", \"label\": \"No\"}]")
+        val got = store.importSong { zip("song.json" to odd, "pages/a.jpg" to "x", "pages/b.jpg" to "x", "pages/extra.jpg" to "x").inputStream() }
+        assertEquals(0, got.videos.size)
+        assertEquals(setOf("a.jpg", "b.jpg"), File(root, "Songs/${got.folder}/pages").list()!!.toSet())
     }
 
     @Test fun names() {

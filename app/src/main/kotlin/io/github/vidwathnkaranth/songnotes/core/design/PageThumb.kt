@@ -15,10 +15,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.vidwathnkaranth.songnotes.LocalApp
 import io.github.vidwathnkaranth.songnotes.core.model.Edit
 import io.github.vidwathnkaranth.songnotes.core.model.Song
@@ -40,6 +44,23 @@ fun PageThumb(uri: Uri, pdfPage: Int?, edit: Edit?, modifier: Modifier = Modifie
     val seen = if (onlyWhenVisible) Modifier.onVisibilityChanged { if (it) visible = true } else Modifier
     Box(modifier.then(seen).clip(Shapes.page).background(Stage.paper).border(Dim.hair, Ui.c.sheetEdge, Shapes.page)) {
         image?.let { Image(it, null, Modifier.fillMaxSize(), Alignment.TopCenter, ContentScale.Crop) }
+    }
+}
+
+/** A song's cover: the user's own picture, or the drawn one. [head] is the big one behind a title, darker at the top so the buttons can be seen on it. */
+@Composable
+fun Cover(song: Song, modifier: Modifier = Modifier, shape: Shape = Shapes.cover, head: Boolean = false) {
+    val file = song.data.picture
+    if (file == null) Cover(song.id, song.title, modifier, shape) else {
+        val app = LocalApp.current
+        val uri = app.library.uri(song, file)
+        val width = if (head) THUMB_WIDTH * 3 else THUMB_WIDTH * 3 / 2
+        var image by remember(uri, width) { mutableStateOf(app.renderer.cachedThumb(uri, null, null, width)?.asImageBitmap()) }
+        LaunchedEffect(uri, width) { if (image == null) image = app.renderer.thumb(uri, null, null, width).asImageBitmap() }
+        Box(modifier.clearAndSetSemantics { }.clip(shape).background(clothOf(song.id).second)) {
+            image?.let { Image(it, null, Modifier.fillMaxSize(), Alignment.Center, ContentScale.Crop) }
+            if (head) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Stage.background.copy(alpha = .6f), .5f to Color.Transparent)))
+        }
     }
 }
 

@@ -15,11 +15,16 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Look | "Dark stage" and "Manuscript", first screens | "Concert hall" and a light "Manuscript", `design/concert-hall` | Owner found the first look plain |
 | App name | Also in Kannada on the first screen | Latin letters only, new fonts | Owner's choice. Titles typed in any script still display |
 | Setlists | A list of songs | Each song can show its own parts in its own order, per setlist | Ticks in the library are the default; "What shows" in a setlist is a copy and never changes the library |
-| Lyrics | Not planned | Text files that act as pages, 16 lines each | They sort, tick and turn like photos |
+| Lyrics | Not planned | Text files that act as pages, 16 lines each | They sort, tick and turn like photos. Patantara hides its notation in a script block, so `notationText` in `Lyrics.kt` reads that one |
 | Videos | Not planned | YouTube links, opened in YouTube | Like recordings, they stay out of setlists |
 | Music apps | Not planned | Spotify, Apple Music and YouTube Music links as cards, library only | Never in setlists or on stage, so they have no tick |
 | Listen tab | Add buttons beside each list | All add buttons at the top, one "Add link" for every service | Below the lists the owner could not find them. Differs from `design/concert-hall/04` |
+| Add page or lyrics | A dashed box as big as a page | A small gold circle with the words below | Owner's choice |
+| Adding a song | One menu with every source | A round plus with Scan page and Add song. Add song asks for name and tags, then what to add, with Skip | Owner's choice |
+| Song covers | Always drawn by the app | The user can choose a picture for each song. It is copied into the song's `covers` folder, and an old one goes to the trash | Owner's choice |
+| Sharing songs | None in version 1 | Hold a song, or its menu, to export it as one zip file with its pages, lyrics, edits, recordings, links and picture. Import is in the plus menu, or open the file from a chat. Setlist ticks stay with the sender | Owner's choice |
 | Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice |
+| Pages left out of setlists | Faded | The picture stays as edited and says "Not in setlists" | Fading looked as if an edit had not been saved |
 | What a setlist holds | Songs with their recordings | Pages and lyrics only. Recordings and videos have no tick and never reach a setlist; notes opened from the library still have Listen | Owner's choice after beta 6 |
 | Notes and Listen | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
 | Adding in Listen | Buttons above the lists | Big buttons while a song has no music, then a slim bar below the list that never scrolls away | Songs come first, and the buttons stay easy to find |
