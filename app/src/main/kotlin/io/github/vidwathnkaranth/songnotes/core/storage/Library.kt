@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes.core.storage
 
+import io.github.vidwathnkaranth.songnotes.core.model.pageNames
 import io.github.vidwathnkaranth.songnotes.core.model.lyricPages
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
@@ -267,30 +268,44 @@ class Library(
         val song = ready?.song(id) ?: return null
         return copying("Exporting “${song.title}”") {
             if (song.readOnly) throw IOException(READ_ONLY)
-            val file = exportFile(song, ".zip")
+            val file = exportFile(song.title, ".zip")
             file.outputStream().use { store.exportSong(song, it) }
             shared(file)
         }
     }
 
-    private fun exportFile(song: Song, ext: String) =
-        File(File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }, LibraryStore.safeName(song.title).ifEmpty { "Song" } + ext)
+    private fun exportFile(name: String, ext: String) =
+        File(File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }, LibraryStore.safeName(name).ifEmpty { "Song" } + ext)
 
     private fun shared(file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".export", file)
 
-    /** All notes and lyrics as one PDF: a copy other apps may read, or written [to] the place the user chose. */
-    suspend fun exportPdf(id: String, to: Uri? = null): Uri? {
+    /** One page as the user sees it, with its edits and writing, as a picture other apps may read. */
+    suspend fun exportPicture(id: String, page: Page): Uri? {
         val song = ready?.song(id) ?: return null
+        return copying("Making the picture") {
+            val picture = try { renderer.print(uri(song, page.file), page.pdfPage, page.edit) }
+            catch (e: FileNotFoundException) { throw Told("“${page.file.leaf()}” is missing from this song’s folder, so there is nothing to share.", e) }
+            catch (e: IllegalArgumentException) { throw IOException(e) }
+            val file = exportFile("${song.title} ${song.pageNames()[page.id].orEmpty()}", ".jpg")
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            shared(file)
+        }
+    }
+
+    /** All notes and lyrics, or [only] the pages that came from one file, as a PDF: a copy other apps may read, or written [to] the place the user chose. */
+    suspend fun exportPdf(id: String, to: Uri? = null, only: String? = null): Uri? {
+        val song = ready?.song(id) ?: return null
+        val pages = song.pages.filter { only == null || it.file == only }
         return copying("Making the PDF") {
             try {
-                val file = exportFile(song, ".pdf")
+                val file = exportFile(song.title + if (pages.all { it.isLyrics }) " Lyrics" else "", ".pdf")
                 file.outputStream().buffered().use { out ->
                     val pdf = PdfWriter(out)
                     fun add(picture: Bitmap) {
                         val jpeg = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
                         pdf.page(jpeg, picture.width, picture.height)
                     }
-                    for (page in song.pages) try {
+                    for (page in pages) try {
                         if (page.scrolls && page.written) { renderer.printLong(uri(song, page.file), page.edit!!.pen, ::add); continue }
                         val parts = if (page.scrolls) lyricPages(store.readLyrics(song, page.file)).indices.toList() else listOf(page.pdfPage)
                         for (part in parts) add(renderer.print(uri(song, page.file), part, page.edit))

@@ -222,6 +222,7 @@ fun SongScreen(
     val pageHeight = if (wide) Dim.pageCardWide else Dim.pageCardSmall
     val edge = if (wide) Dim.xxl else Dim.gutter
     val export = rememberExport()
+    val sharing = rememberPageShare(song)
     val locked = song.readOnly
     val choosePicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val menu = listOfNotNull(
@@ -283,6 +284,7 @@ fun SongScreen(
                 drag, page.id, i + 1, pages.size, pageHeight, app.library.uri(song, page.file), page.pdfPage, page.edit, note = if (page.scrolls) "Scrolls down" else null,
                 menu = listOfNotNull(
                     MenuItem(if (page.isLyrics) "Edit lyrics" else "Edit page") { onEditPage(page) },
+                    *sharing(page).toTypedArray(),
                     MenuItem(if (page.scrolls) "Split into pages" else "Make a scroll-down PDF") {
                         if (pages.any { it.file == page.file && it.written }) reshaping = page else app.library.scrollLyrics(song.id, page.file, !page.scrolls)
                     }.takeIf { page.isLyrics },

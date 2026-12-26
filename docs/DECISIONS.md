@@ -31,6 +31,7 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Stage lock | Only page turns | Zoom works too, with a switch in Settings, on by default | Owner's choice. Menus stay locked either way |
 | Reader bars in landscape | Same as portrait | Slim, icon beside its name, on phones | Leaves the height to the notes |
 | Lyrics from a website | Pages, sideways | One long page that scrolls down, in the library and in setlists. Pages, sideways is one tap away. Photos, scans and PDFs still turn sideways | Owner's choice. Differs from the plan |
+| Sharing one page | None | The menu under each page has Share as picture, with edits and writing. Lyrics and imported PDFs can also be shared as one whole PDF. A photo has no PDF choice, and scroll-down lyrics only have the PDF | Owner's choice |
 | A song as PDF | None | Save as PDF and Send as PDF, in the song's menu and in the notes opened from the library. One JPEG per page, so files stay small | Owner's choice |
 | Song picture | Its own button | In the song's menu | Owner's choice |
 | Order of the library | Recently opened | The user's own order, kept in `library.json`. Hold a song and drag it, or let go for the menu. Every start of the app begins with it; a library that starts empty shows the newest first until the next start | Owner's choice |

@@ -55,7 +55,9 @@ import io.github.vidwathnkaranth.songnotes.core.design.Ui
 import io.github.vidwathnkaranth.songnotes.core.design.flushStart
 import io.github.vidwathnkaranth.songnotes.core.design.pageSources
 import io.github.vidwathnkaranth.songnotes.core.design.underline
+import io.github.vidwathnkaranth.songnotes.core.model.Page
 import io.github.vidwathnkaranth.songnotes.core.model.Song
+import io.github.vidwathnkaranth.songnotes.core.model.pageNames
 import io.github.vidwathnkaranth.songnotes.core.storage.Incoming
 import kotlinx.coroutines.launch
 
@@ -113,21 +115,47 @@ fun FillSongScreen(song: Song, onSkip: () -> Unit, onImport: (List<Incoming>) ->
     }
 }
 
-/** Packs a song into a file for this app, or its notes into a [pdf], and lets Android ask where it should go. */
+/** Makes a file and lets Android ask which app it should go to, such as WhatsApp. */
+@Composable
+private fun rememberSend(): (title: String, type: String, make: suspend () -> Uri?) -> Unit {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    return { title, type, make ->
+        scope.launch {
+            val file = make() ?: return@launch
+            val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri(title, file)
+            if (activity == null) return@launch
+            // This app takes such files too, but sending something to itself would do nothing.
+            activity.startActivity(Intent.createChooser(send, title).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(activity.componentName)))
+        }
+    }
+}
+
+/** Packs a song into a file for this app, or its notes into a [pdf], and sends it. */
 @Composable
 fun rememberExport(pdf: Boolean = false): (Song) -> Unit {
     val library = LocalApp.current.library
-    val activity = LocalActivity.current
-    val scope = rememberCoroutineScope()
+    val send = rememberSend()
     return { song ->
-        scope.launch {
-            val file = (if (pdf) library.exportPdf(song.id) else library.exportSong(song.id)) ?: return@launch
-            val send = Intent(Intent.ACTION_SEND).setType(if (pdf) "application/pdf" else "application/zip").putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            send.clipData = ClipData.newRawUri(song.title, file)
-            if (activity == null) return@launch
-            // This app takes song files too, but sending a song to itself would do nothing.
-            activity.startActivity(Intent.createChooser(send, "${if (pdf) "Send" else "Export"} ${song.title}").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(activity.componentName)))
-        }
+        if (pdf) send("Send ${song.title}", "application/pdf") { library.exportPdf(song.id) }
+        else send("Export ${song.title}", "application/zip") { library.exportSong(song.id) }
+    }
+}
+
+/** A page is shared as a picture. Lyrics and imported PDFs can also go as one whole PDF, which is the only way for lyrics that scroll down: they are too long for a picture. */
+@Composable
+fun rememberPageShare(song: Song): (Page) -> List<MenuItem> {
+    val library = LocalApp.current.library
+    val send = rememberSend()
+    return { page ->
+        val title = "Share ${song.pageNames()[page.id].orEmpty()}"
+        listOfNotNull(
+            MenuItem("Share as picture") { send(title, "image/jpeg") { library.exportPicture(song.id, page) } }.takeIf { !page.scrolls },
+            MenuItem(if (page.isLyrics) "Share as PDF" else "Share whole PDF") {
+                send("Share PDF", "application/pdf") { library.exportPdf(song.id, only = page.file) }
+            }.takeIf { page.isLyrics || page.pdfPage != null },
+        )
     }
 }
 
