@@ -293,7 +293,7 @@ fun PickSongsScreen(setlist: Setlist?, songs: List<Song>, onClose: () -> Unit, o
                         Cover(song.id, song.title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall)
                         Column(Modifier.weight(1f)) {
                             Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (song.id in ids) "In the playing order" else song.summary(), color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (song.id in ids) "In the playing order" else song.shownWith(null).summary(), color = Ui.c.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box(Modifier.size(Dim.xxl + Dim.xs).border(Dim.stroke, Ui.c.accent, CircleShape), Alignment.Center) { Icon(Icons.Add, null, Modifier.size(Dim.iconSmall), Ui.c.accent) }
                     }

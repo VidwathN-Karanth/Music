@@ -28,7 +28,6 @@ import io.github.vidwathnkaranth.songnotes.core.model.musicLink
 import io.github.vidwathnkaranth.songnotes.core.design.PageThumb
 import io.github.vidwathnkaranth.songnotes.core.design.meltDown
 import io.github.vidwathnkaranth.songnotes.core.design.bleed
-import io.github.vidwathnkaranth.songnotes.core.design.Tick
 import io.github.vidwathnkaranth.songnotes.core.design.Shapes
 import io.github.vidwathnkaranth.songnotes.core.design.Section
 import io.github.vidwathnkaranth.songnotes.core.design.CoverInk
@@ -306,17 +305,17 @@ fun SongScreen(
                 Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = if (wide) TextAlign.End else TextAlign.Center)
             }
         } else item(span = { GridItemSpan(maxLineSpan) }, contentType = "room") { Spacer(Modifier.height(top)) }
-        if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Ticked ones show in setlists.", wide) }
+        if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Setlists never show them.", wide) }
         itemsIndexed(tracks, { _, t -> t.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "track" }) { i, track ->
             ReorderableItem(drag, track.id) {
                 TrackRow(
-                    song, track, i, tracks.size, track.id !in song.data.hidden, { show(track.id, it) },
+                    song, track, i, tracks.size,
                     onMove = { by -> saveTracks(tracks.moved(i, i + by)) }, onDropped = { saveTracks(tracks) },
                     onRename = { renaming = track }, onDelete = { dropping = track },
                 )
             }
         }
-        if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Ticked ones show in setlists.", wide) }
+        if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Setlists never show them.", wide) }
         itemsIndexed(videos, { _, v -> v.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "video" }) { i, video ->
             ReorderableItem(drag, video.id) {
                 Row(
@@ -331,7 +330,6 @@ fun SongScreen(
                         Text(video.label, color = Ui.c.text, style = Type.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("Opens in YouTube", color = Ui.c.muted, style = Type.small)
                     }
-                    Tick(video.id !in song.data.hidden, "${video.label} shows in setlists", { show(video.id, it) })
                     MenuHost(
                         listOfNotNull(
                             MenuItem("Change name or link") { linking = video },
@@ -410,7 +408,7 @@ fun SongScreen(
     unlinking?.let { video ->
         Ask("Remove “${video.label}”?", "Only the link is removed. The video stays on YouTube.", "Remove", {
             unlinking = null
-            app.library.updateSong(song.id) { s -> s.copy(videos = s.videos.filter { it.id != video.id }, hidden = s.hidden - video.id) }
+            app.library.updateSong(song.id) { s -> s.copy(videos = s.videos.filter { it.id != video.id }) }
         }, { unlinking = null })
     }
     linking?.let { video ->
@@ -433,7 +431,7 @@ fun SongScreen(
             Text(
                 when {
                     music != null -> "${MusicService.of(music)?.label}. The title and cover load by themselves. Shows only in the library."
-                    link != null -> "YouTube video. When ticked, it also shows in setlists."
+                    link != null -> "YouTube video. Shows only in the library."
                     adding -> "Works with YouTube, Spotify, Apple Music and YouTube Music. There, press Share, then Copy link."
                     else -> "This is not a YouTube link. In YouTube, press Share, then Copy link."
                 },
@@ -506,7 +504,7 @@ private fun ListHead(title: String, note: String, wide: Boolean) = Column {
 
 @Composable
 private fun ReorderableCollectionItemScope.TrackRow(
-    song: Song, track: AudioTrack, index: Int, count: Int, shown: Boolean, onShown: (Boolean) -> Unit,
+    song: Song, track: AudioTrack, index: Int, count: Int,
     onMove: (Int) -> Unit, onDropped: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
 ) {
     val sound = LocalApp.current.sound
@@ -536,7 +534,6 @@ private fun ReorderableCollectionItemScope.TrackRow(
                 Alignment.Center,
             ) { ProgressLine({ share.floatValue }) }
         }
-        Tick(shown, "${track.label} shows in setlists", onShown)
         MenuHost(
             listOfNotNull(
                 MenuItem("Rename", onRename),

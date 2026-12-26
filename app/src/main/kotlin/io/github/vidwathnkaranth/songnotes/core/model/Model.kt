@@ -36,7 +36,7 @@ data class SongFile(
     val videos: List<Video> = emptyList(),
     /** Only for the library. Setlists and the stage never show them, so they have no tick. */
     val links: List<MusicLink> = emptyList(),
-    /** Ids of pages, recordings and videos that setlists leave out. Everything new shows until it is unticked. */
+    /** Ids of pages that setlists leave out. Every new page shows until it is unticked. */
     val hidden: Set<String> = emptySet(),
 ) {
     companion object { const val INHERIT = "inherit" }
@@ -95,7 +95,7 @@ data class Video(val id: String, val url: String, val label: String, val added: 
 @Serializable
 data class MusicLink(val id: String, val url: String, val title: String = "", val artist: String = "", val cover: String? = null, val added: Long = 0)
 
-/** What one setlist shows of one song: every part it knows in its own [order], and which of them it leaves out. */
+/** What one setlist shows of one song: every page it knows in its own [order], and which of them it leaves out. */
 @Serializable
 data class Shows(val order: List<String> = emptyList(), val hidden: Set<String> = emptySet())
 
@@ -146,14 +146,12 @@ fun Song.hiddenFor(shows: Shows?): Set<String> = if (shows == null) data.hidden 
 }
 
 /** The setlist's own copy, ready to be changed. */
-fun Song.copyOf(shows: Shows?) = Shows(pagesFor(shows).map { it.id } + audio.map { it.id } + videos.map { it.id }, hiddenFor(shows))
+fun Song.copyOf(shows: Shows?) = Shows(pagesFor(shows).map { it.id }, hiddenFor(shows))
 
-/** The song as a setlist plays it. The library's own order and ticks are not touched. */
+/** The song as a setlist plays it: pages and lyrics only, never recordings or links. The library's own order and ticks are not touched. */
 fun Song.shownWith(shows: Shows?): Song {
     val hidden = hiddenFor(shows)
-    return copy(data = data.copy(
-        pages = pagesFor(shows).filter { it.id !in hidden }, audio = audio.filter { it.id !in hidden }, videos = videos.filter { it.id !in hidden }, links = emptyList(),
-    ))
+    return copy(data = data.copy(pages = pagesFor(shows).filter { it.id !in hidden }, audio = emptyList(), videos = emptyList(), links = emptyList()))
 }
 
 /** “Page 1”, “Lyrics”, “Page 2”: names follow the library order, so they mean the same page in every setlist. */

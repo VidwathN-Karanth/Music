@@ -16,10 +16,11 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | App name | Also in Kannada on the first screen | Latin letters only, new fonts | Owner's choice. Titles typed in any script still display |
 | Setlists | A list of songs | Each song can show its own parts in its own order, per setlist | Ticks in the library are the default; "What shows" in a setlist is a copy and never changes the library |
 | Lyrics | Not planned | Text files that act as pages, 16 lines each | They sort, tick and turn like photos |
-| Videos | Not planned | YouTube links, opened in YouTube | Ticked ones are under Listen on stage |
+| Videos | Not planned | YouTube links, opened in YouTube | Like recordings, they stay out of setlists |
 | Music apps | Not planned | Spotify, Apple Music and YouTube Music links as cards, library only | Never in setlists or on stage, so they have no tick |
 | Listen tab | Add buttons beside each list | All add buttons at the top, one "Add link" for every service | Below the lists the owner could not find them. Differs from `design/concert-hall/04` |
-| Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice. Recordings and videos keep theirs in view |
+| Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice |
+| What a setlist holds | Songs with their recordings | Pages and lyrics only. Recordings and videos have no tick and never reach a setlist; notes opened from the library still have Listen | Owner's choice after beta 6 |
 | Notes and Listen | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
 | Adding in Listen | Buttons above the lists | Big buttons while a song has no music, then a slim bar below the list that never scrolls away | Songs come first, and the buttons stay easy to find |
 | Stage lock | Only page turns | Zoom works too, with a switch in Settings, on by default | Owner's choice. Menus stay locked either way |

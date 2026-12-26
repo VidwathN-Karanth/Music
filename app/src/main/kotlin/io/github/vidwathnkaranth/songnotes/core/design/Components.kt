@@ -99,13 +99,7 @@ fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     }
 }
 
-/** Shows in setlists, or not. The touch area is bigger than the mark. */
-@Composable
-fun Tick(on: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) = Box(
-    modifier.size(Dim.touch).clip(CircleShape).toggleable(on, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = label },
-    Alignment.Center,
-) { TickMark(on) }
-
+/** Shows in setlists, or not. */
 @Composable
 fun TickMark(on: Boolean) = Box(
     Modifier.size(Dim.tick).background(if (on) Ui.c.accent else if (Ui.c.dark) Stage.veil else Ui.c.card, Shapes.sheet)

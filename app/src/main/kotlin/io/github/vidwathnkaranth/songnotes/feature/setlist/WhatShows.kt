@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,19 +58,16 @@ import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-/** “Everything shows”, “Page 1, Lyrics, Page 2” or “5 of 9 pages, 1 recording”. */
+/** “All notes show”, “Page 1, Lyrics, Page 2” or “5 of 9 pages”. */
 fun Song.showing(shows: Shows?): String {
-    val shown = shownWith(shows)
-    if (shown.pages == pages && shown.audio == audio && shown.videos == videos) return "Everything shows"
+    val shown = shownWith(shows).pages
     val names = pageNames()
-    return listOfNotNull(
-        when (shown.pages.size) {
-            0 -> "No pages"
-            in 1..3 -> shown.pages.joinToString(", ") { names[it.id].orEmpty() }
-            else -> "${shown.pages.size} of ${count(pages.size, "page")}"
-        },
-        count(shown.audio.size, "recording").takeIf { shown.audio.isNotEmpty() }, count(shown.videos.size, "video").takeIf { shown.videos.isNotEmpty() },
-    ).joinToString(", ")
+    return when {
+        shown.isEmpty() -> "No pages"
+        shown == pages -> "All notes show"
+        shown.size <= 3 -> shown.joinToString(", ") { names[it.id].orEmpty() }
+        else -> "${shown.size} of ${count(pages.size, "page")}"
+    }
 }
 
 /** What this setlist shows of one song, and in which order. The library keeps its own. */
@@ -91,9 +86,7 @@ fun WhatShows(setlist: Setlist, song: Song, onClose: () -> Unit) {
     fun show(id: String, on: Boolean) { val now = song.copyOf(shows); save(now.copy(hidden = if (on) now.hidden - id else now.hidden + id)) }
     fun order(next: List<Page>) {
         pages = next
-        val now = song.copyOf(shows)
-        val ids = next.map { it.id }
-        save(now.copy(order = ids + (now.order - ids.toSet())))
+        save(song.copyOf(shows).copy(order = next.map { it.id }))
     }
     fun close() { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
 
@@ -116,8 +109,6 @@ fun WhatShows(setlist: Setlist, song: Song, onClose: () -> Unit) {
                         }
                     }
                 }
-                items(song.audio, { it.id }, { "listen" }) { a -> Part(a.label, a.id !in hidden, { show(a.id, it) }, { PlayMark() }) }
-                items(song.videos, { it.id }, { "listen" }) { v -> Part("${v.label}, YouTube", v.id !in hidden, { show(v.id, it) }, { PlayMark() }) }
             }
             // Always there, so the list does not jump under the finger at the first change.
             TextButton({ save(null) }, Modifier.align(Alignment.CenterHorizontally), enabled = shows != null) {
@@ -127,9 +118,6 @@ fun WhatShows(setlist: Setlist, song: Song, onClose: () -> Unit) {
         }
     }
 }
-
-@Composable
-private fun PlayMark() = Box(Modifier.size(Dim.partWide, Dim.touch), Alignment.Center) { Icon(Icons.Play, null, Modifier.size(Dim.iconSmall), Ui.c.accent) }
 
 @Composable
 private fun Part(name: String, on: Boolean, onChange: (Boolean) -> Unit, picture: @Composable () -> Unit, end: @Composable RowScope.() -> Unit = {}) = Row(

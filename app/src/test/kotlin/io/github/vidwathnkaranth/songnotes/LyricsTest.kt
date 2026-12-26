@@ -19,6 +19,7 @@ import io.github.vidwathnkaranth.songnotes.core.model.youtubeLink
 import io.github.vidwathnkaranth.songnotes.core.model.MusicCard
 import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
 import io.github.vidwathnkaranth.songnotes.core.model.MusicService
+import io.github.vidwathnkaranth.songnotes.core.model.Video
 import io.github.vidwathnkaranth.songnotes.core.model.musicCard
 import io.github.vidwathnkaranth.songnotes.core.model.musicLink
 import io.github.vidwathnkaranth.songnotes.feature.setlist.showing
@@ -41,10 +42,18 @@ class LyricsTest {
 
     @Test fun `a setlist follows the library until it has its own choice`() {
         assertEquals(listOf("1", "L", "2"), song.ids(null))
-        val own = song.copyOf(null).copy(order = listOf("2", "1", "L", "3", "a"), hidden = setOf("L", "a"))
+        val own = song.copyOf(null).copy(order = listOf("2", "1", "L", "3"), hidden = setOf("L"))
         assertEquals(listOf("2", "1", "3"), song.ids(own))
-        assertTrue(song.shownWith(own).audio.isEmpty())
         assertEquals("the library is not touched", listOf("1", "L", "2"), song.ids(null))
+    }
+
+    @Test fun `recordings and videos never reach a setlist, not even one that ticked them before`() {
+        val full = song.copy(data = song.data.copy(videos = listOf(Video("v", "https://youtu.be/x", "Concert"))))
+        for (shows in listOf(null, full.copyOf(null), Shows(listOf("1", "L", "2", "3", "a", "v")))) {
+            val shown = full.shownWith(shows)
+            assertTrue(shown.audio.isEmpty() && shown.videos.isEmpty())
+        }
+        assertEquals("the library keeps them", 2, full.audio.size + full.videos.size)
     }
 
     @Test fun `new and removed pages never break a setlist's choice`() {
@@ -61,8 +70,8 @@ class LyricsTest {
 
     @Test fun `parts are named and summed up`() {
         assertEquals(listOf("Page 1", "Lyrics", "Page 2", "Page 3"), song.pageNames().values.toList())
-        assertEquals("Page 1, Lyrics, Page 2, 1 recording", song.showing(null))
-        assertEquals("Everything shows", song.showing(song.copyOf(null).copy(hidden = emptySet())))
+        assertEquals("Page 1, Lyrics, Page 2", song.showing(null))
+        assertEquals("All notes show", song.showing(song.copyOf(null).copy(hidden = emptySet())))
         assertEquals("Page 2", song.showing(Shows(listOf("1", "L", "2", "3", "a"), setOf("1", "L", "3", "a"))))
     }
 
