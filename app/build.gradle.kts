@@ -24,8 +24,8 @@ android {
         applicationId = "io.github.vidwathnkaranth.songnotes"
         minSdk = 29
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.0.3"
+        versionCode = 15
+        versionName = "1.0.4"
     }
 
     signingConfigs {

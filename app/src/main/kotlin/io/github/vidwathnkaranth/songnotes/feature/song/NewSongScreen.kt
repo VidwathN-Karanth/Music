@@ -1,5 +1,26 @@
 package io.github.vidwathnkaranth.songnotes.feature.song
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import io.github.vidwathnkaranth.songnotes.core.model.namedIn
+import androidx.compose.foundation.layout.RowScope
+import io.github.vidwathnkaranth.songnotes.feature.library.arrange
+import io.github.vidwathnkaranth.songnotes.core.settings.Sort
+import io.github.vidwathnkaranth.songnotes.core.design.TickMark
+import io.github.vidwathnkaranth.songnotes.core.design.Shapes
+import io.github.vidwathnkaranth.songnotes.core.design.Section
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import io.github.vidwathnkaranth.songnotes.core.design.contents
 import io.github.vidwathnkaranth.songnotes.core.model.freeTitle
 import io.github.vidwathnkaranth.songnotes.core.model.isCalled
@@ -8,10 +29,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import io.github.vidwathnkaranth.songnotes.core.design.summary
-import io.github.vidwathnkaranth.songnotes.core.design.Tags
 import io.github.vidwathnkaranth.songnotes.core.design.Cover
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.height
 import androidx.activity.compose.LocalActivity
 import android.net.Uri
 import android.content.Intent
@@ -202,10 +221,10 @@ fun rememberMusicExport(song: Song): (name: String, part: (SongFile) -> SongFile
     }
 }
 
-/**
- * Shows what an exported song holds. Nothing is added before the user says so.
- * When a song with this name is already here, it goes into that one, or becomes a new song called “name (1)”.
- */
+/** Where an import goes when it becomes a song of its own. Any other choice is the id of a song. */
+private const val NEW = ""
+
+/** Asks where an exported song goes. Nothing is added before the user chooses and presses the button. */
 @Composable
 fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: (String) -> Unit) {
     val library = LocalApp.current.library
@@ -213,7 +232,6 @@ fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: 
     var found by remember { mutableStateOf<SongFile?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(uri) { found = library.peekSong(uri); if (found == null) onClose() }
-    val mine = found?.let { data -> songs.find { !it.readOnly && it.isCalled(data.title) } }
     val free = found?.let { songs.freeTitle(it.title) }.orEmpty()
     fun add(into: Song?) {
         if (busy) return
@@ -229,22 +247,110 @@ fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: 
             busy = false
         }
     }
-    Step("Import song", onClose, {
-        val ready = found != null && !busy
-        Column(verticalArrangement = Arrangement.spacedBy(Dim.s)) {
-            MainButton(if (busy) "Importing" else if (mine != null) "Add to my song" else "Add to my library", { add(mine) }, Modifier.fillMaxWidth(), enabled = ready)
-            if (mine != null) LineButton("Keep as a new song, “$free”", { add(null) }, Modifier.fillMaxWidth(), enabled = ready)
-        }
-    }) {
-        found?.let { data ->
-            Cover(data.id, data.title, Modifier.fillMaxWidth().height(Dim.songCard))
+    // A song without notes is recordings and links that were sent alone, so they are added rather than merged.
+    val whole = found?.pages?.isNotEmpty() == true
+    WhereScreen(
+        "Import song", songs, songs.find { !it.readOnly && it.isCalled(found?.title.orEmpty()) }, if (whole) "Merge with" else "Add to", "It will be called “$free”",
+        "Only what it doesn’t have yet is added, at the end. Your own pages and recordings stay as they are.", found != null, busy, onClose, ::add,
+    ) {
+        val data = found ?: return@WhereScreen
+        Cover(data.id, data.title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall)
+        Column(Modifier.weight(1f)) {
             Text(data.title, color = Ui.c.text, style = Type.section)
             Text(data.contents().ifEmpty { "Empty song" } + if (data.picture != null) ", own picture" else "", color = Ui.c.muted, style = Type.body)
-            if (data.tags.isNotEmpty()) Tags(data.tags)
-            if (mine != null) Text(
-                "You already have this song. Adding puts in only what yours doesn’t have yet, after your own pages and recordings. Nothing of yours changes.",
-                color = Ui.c.accent, style = Type.small,
-            )
         }
     }
+}
+
+/** Asks where recordings, pictures and PDFs from another app go. A song whose name is in a file name is suggested first. */
+@Composable
+fun ImportFilesScreen(uris: List<Uri>, songs: List<Song>, onClose: () -> Unit, onChosen: (into: Song?, newTitle: String) -> Unit) {
+    val library = LocalApp.current.library
+    var names by remember { mutableStateOf<List<String>?>(null) }
+    var audio by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(uris) {
+        withContext(Dispatchers.IO) { uris.map(library::nameOf) to uris.any(library::isAudio) }.let { audio = it.second; names = it.first }
+    }
+    val first = names?.firstOrNull().orEmpty()
+    val title = songs.freeTitle(first.substringBeforeLast('.').trim().take(200).ifEmpty { "Song" })
+    WhereScreen(
+        "Import", songs, songs.filter { !it.readOnly }.namedIn(names.orEmpty()), "Add to", if (audio) "It will be called “$title”" else "You give it a name next",
+        "It is added at the end. Your own pages and recordings stay as they are.", names != null, busy, onClose, { if (!busy) { busy = true; onChosen(it, title) } },
+    ) {
+        Medal(if (audio) Icons.Play else Icons.Photos)
+        Text(first + if (uris.size > 1) " and ${uris.size - 1} more" else "", Modifier.weight(1f), color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * “Where should it go?”: the song that matches ([mine]) if there is one, a new song, or any other song from the list.
+ * With a match only the user knows what is right, so nothing is chosen for them.
+ */
+@Composable
+private fun WhereScreen(
+    title: String, songs: List<Song>, mine: Song?, join: String, newSong: String, note: String, ready: Boolean, busy: Boolean,
+    onClose: () -> Unit, onDone: (Song?) -> Unit, what: @Composable RowScope.() -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val others = remember(songs, mine) { songs.filter { !it.readOnly && it.id != mine?.id } }
+    val shown = remember(others, query) { arrange(others, query, Sort.Title, emptyMap()) }
+    val choice = picked ?: NEW.takeIf { ready && mine == null }
+    val into = songs.find { it.id == choice }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        LazyColumn(Modifier.weight(1f).selectableGroup(), contentPadding = PaddingValues(horizontal = Dim.gutter, vertical = Dim.s), verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(Dim.m)) {
+                    IconBtn(Icons.Back, "Back", onClose, flushStart)
+                    ScreenTitle(title)
+                }
+            }
+            if (!ready) return@LazyColumn
+            item { Row(Modifier.padding(vertical = Dim.s), Arrangement.spacedBy(Dim.m), Alignment.CenterVertically, what) }
+            item { Section("Where should it go?") }
+            if (mine != null) item { Target("$join “${mine.title}”", "You already have this song: ${mine.summary()}", choice == mine.id, { picked = mine.id }) { Cover(mine, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) } }
+            item {
+                Target("New song", newSong, choice == NEW, { picked = NEW }) {
+                    Box(Modifier.size(Dim.coverWide, Dim.coverTall), Alignment.Center) { Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.accent) }
+                }
+            }
+            if (others.isNotEmpty()) {
+                item {
+                    Column(Modifier.padding(top = Dim.m), Arrangement.spacedBy(Dim.m)) {
+                        Section(if (mine == null) "Or add it to one of your songs" else "Or add it to another song")
+                        TextInput(query, { query = it }, "Search songs and tags", icon = Icons.Search, shape = Shapes.pill)
+                    }
+                }
+                items(shown, { it.id }) { song ->
+                    Target(song.title, song.summary(), choice == song.id, { picked = song.id }) { Cover(song, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) }
+                }
+                if (shown.isEmpty()) item { Text("No song matches.", color = Ui.c.muted, style = Type.body) }
+            }
+        }
+        BottomBar {
+            Column(verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+                if (into != null) Text(note, color = Ui.c.muted, style = Type.small)
+                MainButton(
+                    when { busy -> "Importing"; into != null && into == mine -> "$join “${into.title}”"; into != null -> "Add to “${into.title}”"; choice == NEW -> "Add as a new song"; else -> "Choose where it goes" },
+                    { onDone(into) }, Modifier.fillMaxWidth(), enabled = !busy && (into != null || choice == NEW),
+                )
+            }
+        }
+    }
+}
+
+/** One place an import can go. */
+@Composable
+private fun Target(title: String, about: String, on: Boolean, onPick: () -> Unit, picture: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Shapes.card).background(Ui.c.card).border(Dim.stroke, if (on) Ui.c.accent else Ui.c.card, Shapes.card)
+        .selectable(on, role = Role.RadioButton, onClick = onPick).padding(Dim.s),
+    Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
+) {
+    picture()
+    Column(Modifier.weight(1f)) {
+        Text(title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(about, color = Ui.c.muted, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    TickMark(on)
 }

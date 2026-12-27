@@ -534,6 +534,8 @@ class Library(
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment?.leaf() ?: "file"
 
+    fun isAudio(uri: Uri) = context.contentResolver.getType(uri)?.startsWith("audio/") == true
+
     /** Turns chosen photos and PDFs into single pages, in the order they were chosen. */
     suspend fun incoming(uris: List<Uri>): List<Incoming> = withContext(Dispatchers.IO) {
         uris.flatMap { uri ->

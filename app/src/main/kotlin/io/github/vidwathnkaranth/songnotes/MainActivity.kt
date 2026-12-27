@@ -27,28 +27,21 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,8 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,17 +62,10 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import io.github.vidwathnkaranth.songnotes.core.design.AppTheme
 import io.github.vidwathnkaranth.songnotes.core.design.Dim
-import io.github.vidwathnkaranth.songnotes.core.design.flushStart
-import io.github.vidwathnkaranth.songnotes.core.design.IconBtn
-import io.github.vidwathnkaranth.songnotes.core.design.Icons
-import io.github.vidwathnkaranth.songnotes.core.design.MainButton
 import io.github.vidwathnkaranth.songnotes.core.design.Motion
-import io.github.vidwathnkaranth.songnotes.core.design.ScreenTitle
 import io.github.vidwathnkaranth.songnotes.core.design.Type
 import io.github.vidwathnkaranth.songnotes.core.design.Ui
 import io.github.vidwathnkaranth.songnotes.core.design.isDark
-import io.github.vidwathnkaranth.songnotes.core.design.summary
-import io.github.vidwathnkaranth.songnotes.core.design.underline
 import io.github.vidwathnkaranth.songnotes.core.model.FileJson
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.storage.Incoming
@@ -97,6 +81,7 @@ import io.github.vidwathnkaranth.songnotes.feature.settings.SettingsScreen
 import io.github.vidwathnkaranth.songnotes.feature.settings.TrashScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.ImportScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.FillSongScreen
+import io.github.vidwathnkaranth.songnotes.feature.song.ImportFilesScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.ImportSongScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.NewSongScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.SongScreen
@@ -350,14 +335,18 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
             entry<Route.Licences> { r -> LicencesScreen { back(r) } }
             entry<Route.Shared> { r ->
                 fun finish() { activity.shared.value = emptyList(); back(r) }
-                SharedScreen(shared, library.songs, onClose = ::finish) { song ->
-                    val audio = shared.filter { activity.contentResolver.getType(it)?.startsWith("audio/") == true }
-                    val rest = shared - audio.toSet()
-                    scope.launch {
-                        val pages: List<Incoming> = app.library.incoming(rest)
-                        finish()
-                        if (song != null && audio.isNotEmpty()) app.library.addAudio(song.id, audio)
-                        if (pages.isNotEmpty()) { app.draft = pages; open(Route.Import(song?.id)) } else if (song != null) open(Route.SongPage(song.id))
+                key(shared) {
+                    ImportFilesScreen(shared, library.songs, onClose = ::finish) { song, title ->
+                        val (audio, rest) = shared.partition(app.library::isAudio)
+                        scope.launch {
+                            val pages: List<Incoming> = app.library.incoming(rest)
+                            // Pictures ask for the name on their own screen. Recordings have none, so their song is made here.
+                            val id = song?.id ?: if (audio.isEmpty()) null else app.library.createSong(title, emptyList(), emptyList()) ?: return@launch finish()
+                            if (id != null && audio.isNotEmpty()) app.library.addAudio(id, audio)
+                            finish()
+                            if (id != null) open(Route.SongPage(id, listen = pages.isEmpty() && audio.isNotEmpty()))
+                            if (pages.isNotEmpty()) { app.draft = pages; open(Route.Import(id)) }
+                        }
                     }
                 }
             }
@@ -368,27 +357,3 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
 /** A screen whose song or setlist was deleted meanwhile simply closes. */
 @Composable
 private fun Gone(close: () -> Unit) = LaunchedEffect(Unit) { close() }
-
-@Composable
-private fun SharedScreen(uris: List<Uri>, songs: List<Song>, onClose: () -> Unit, onChosen: (Song?) -> Unit) {
-    val context = LocalApp.current
-    val onlyAudio = remember(uris) { uris.isNotEmpty() && uris.all { context.contentResolver.getType(it)?.startsWith("audio/") == true } }
-    var chosen by remember { mutableStateOf(false) }
-    fun choose(song: Song?) { if (!chosen) { chosen = true; onChosen(song) } }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = Dim.gutter), Arrangement.spacedBy(Dim.m)) {
-        IconBtn(Icons.Back, "Cancel", onClose, flushStart)
-        ScreenTitle(if (onlyAudio) "Add recording to" else "Add to")
-        if (!onlyAudio) MainButton("A new song", { choose(null) }, Modifier.fillMaxWidth(), Icons.Add)
-        if (onlyAudio && songs.isEmpty()) Text("Add a song first. Recordings belong to a song.", color = Ui.c.muted, style = Type.body)
-        LazyColumn(Modifier.weight(1f)) {
-            items(songs.sortedBy { it.title.lowercase() }, { it.id }, { 0 }) { song ->
-                Row(Modifier.fillMaxWidth().heightIn(min = Dim.row).clickable(role = Role.Button) { choose(song) }.underline(), verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(song.title, color = Ui.c.text, style = Type.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.summary(), color = Ui.c.muted, style = Type.small)
-                    }
-                }
-            }
-        }
-    }
-}

@@ -213,6 +213,13 @@ fun Song.shownWith(shows: Shows?): Song {
 /** The same song by name, whatever its capitals. */
 fun Song.isCalled(title: String) = this.title.trim().equals(title.trim(), ignoreCase = true)
 
+/** The song whose whole name is in one of these [files], such as “Vatapi” for “vatapi_class.m4a”. The longest name wins. */
+fun List<Song>.namedIn(files: List<String>): Song? {
+    fun words(text: String) = text.lowercase().map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ", " ", " ")
+    val names = files.map { words(it.substringBeforeLast('.')) }
+    return filter { it.title.any(Char::isLetterOrDigit) }.sortedByDescending { it.title.length }.find { song -> names.any { words(song.title) in it } }
+}
+
 /** [title], or “title (1)” and so on while a song with that name is already here. */
 fun List<Song>.freeTitle(title: String): String =
     (sequenceOf(title) + generateSequence(1) { it + 1 }.map { "$title ($it)" }).first { name -> none { it.isCalled(name) } }

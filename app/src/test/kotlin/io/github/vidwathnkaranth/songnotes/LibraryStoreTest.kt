@@ -1,5 +1,6 @@
 package io.github.vidwathnkaranth.songnotes
 
+import io.github.vidwathnkaranth.songnotes.core.model.namedIn
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import io.github.vidwathnkaranth.songnotes.core.model.freeTitle
 import io.github.vidwathnkaranth.songnotes.core.model.Song
@@ -489,6 +490,14 @@ class LibraryStoreTest {
     @Test fun `a second song with the same name gets a number`() {
         val songs = listOf("Vatapi", "Endaro", "endaro (1)").map { Song(it, SongFile(id = it, title = it)) }
         assertEquals(listOf("Nagumomu", "VATAPI (1)", "Endaro (2)"), listOf("Nagumomu", "VATAPI", "Endaro").map(songs::freeTitle))
+    }
+
+    @Test fun `a file finds the song whose name it carries`() {
+        val songs = listOf("Vatapi", "Vatapi Ganapatim", "Raga", "...").map { Song(it, SongFile(id = it, title = it)) }
+        fun found(vararg files: String) = songs.namedIn(files.toList())?.title
+        assertEquals("Vatapi", found("vatapi_class.m4a"))
+        assertEquals("Vatapi Ganapatim", found("AUD-1.opus", "Vatapi Ganapatim Page 1.jpg"))
+        assertEquals(listOf(null, null), listOf(found("Ragamalika.mp3"), found("IMG-20261227-WA0001.jpg")))
     }
 
     @Test fun `a bad song file adds nothing`() {
