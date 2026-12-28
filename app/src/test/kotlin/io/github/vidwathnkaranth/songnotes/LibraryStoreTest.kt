@@ -7,6 +7,7 @@ import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.model.PenStroke
 import io.github.vidwathnkaranth.songnotes.core.model.PenColor
 import io.github.vidwathnkaranth.songnotes.core.storage.PdfWriter
+import io.github.vidwathnkaranth.songnotes.core.storage.SafTree
 import io.github.vidwathnkaranth.songnotes.core.model.PLAIN_VERSION
 import io.github.vidwathnkaranth.songnotes.core.storage.Told
 import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
@@ -526,6 +527,16 @@ class LibraryStoreTest {
         assertEquals(80, LibraryStore.safeName("x".repeat(200) + ".jpg").length)
         assertTrue(LibraryStore.safeName("x".repeat(200) + ".jpg").endsWith(".jpg"))
         assertEquals(listOf("p1", "p2", "p10"), listOf("p10", "p2", "p1").sortedWith(NaturalOrder))
+    }
+
+    /** On Android 10 a new library could not be made in Documents, because the folder came back under another id. */
+    @Test fun `a new folder counts as made whatever Android calls Documents`() {
+        assertTrue(SafTree.isNamed("primary:Documents/Notes", "Notes"))
+        assertTrue(SafTree.isNamed("home:Notes", "Notes"))
+        assertTrue(SafTree.isNamed("home:Notes/Songs/Vatapi/song.json", "Songs/Vatapi/song.json"))
+        assertTrue(SafTree.isNamed("1A2B-3C4D:Notes", "Notes"))
+        assertFalse(SafTree.isNamed("home:Notes (1)", "Notes"))
+        assertFalse(SafTree.isNamed("primary:Documents/Notes/song.json (1)", "song.json"))
     }
 
     private class FullAfter(private val tree: Tree, private var writes: Int) : Tree by tree {

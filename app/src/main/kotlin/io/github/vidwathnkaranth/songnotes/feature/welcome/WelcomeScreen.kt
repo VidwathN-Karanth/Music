@@ -79,7 +79,7 @@ fun WelcomeScreen(lost: Boolean) {
             Text(
                 problem ?: if (lost) "Your library folder can’t be opened. It may have been moved or renamed. Your files are not deleted: choose the folder again."
                 else "Your notes and recordings live in a normal folder on this device. If you ever remove the app, the folder stays. Open it again and everything is back.",
-                Modifier.padding(top = Dim.dot, bottom = Dim.xl), color = if (problem != null) Ui.c.text else Ui.c.muted, style = Type.row,
+                Modifier.padding(top = Dim.dot, bottom = Dim.xl), color = if (problem != null || lost) Ui.c.record else Ui.c.muted, style = Type.row,
             )
             if (lost) {
                 MainButton("Open an existing library", open, Modifier.fillMaxWidth())

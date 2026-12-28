@@ -192,7 +192,7 @@ class Library(
             )
             val picked = DocumentsContract.getTreeDocumentId(uri)
             val rootId = findRoot(uri, picked, create)
-                ?: return@withContext "There is no library in this folder. Choose the folder that holds library.json, or create a new library."
+                ?: return@withContext "There is no library in this folder. First time on this device? Tap “Create a new library”. Otherwise choose the folder that holds library.json."
             writing.withLock {
                 use(uri, rootId)
                 store.openOrCreate()
@@ -233,7 +233,11 @@ class Library(
     /** For showing where the library is, such as `Documents/My notes`. */
     fun folderLabel(rootId: String?): String {
         val (volume, path) = (rootId ?: return "").let { it.substringBefore(':') to it.substringAfter(':') }
-        return if (volume == "primary") path.ifEmpty { "Internal storage" } else "Memory card/$path"
+        return when (volume) {
+            "primary" -> path.ifEmpty { "Internal storage" }
+            "home" -> "Documents/$path" // Android 10
+            else -> "Memory card/$path"
+        }
     }
 
     // ---- songs ----

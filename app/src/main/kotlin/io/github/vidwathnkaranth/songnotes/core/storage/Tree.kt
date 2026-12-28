@@ -135,7 +135,7 @@ class SafTree(context: Context, private val treeUri: Uri, private val rootId: St
         val made = saf { DocumentsContract.createDocument(resolver, uri(path.parent()), mime, path.leaf()) }
             ?: throw IOException("Could not create $path")
         // Android adds " (1)" when the name is taken, which would leave a file nobody looks for.
-        if (DocumentsContract.getDocumentId(made) != id(path)) {
+        if (!isNamed(DocumentsContract.getDocumentId(made), path)) {
             DocumentsContract.deleteDocument(resolver, made)
             throw IOException("Could not create $path")
         }
@@ -172,5 +172,11 @@ class SafTree(context: Context, private val treeUri: Uri, private val rootId: St
     companion object {
         const val AUTHORITY = "com.android.externalstorage.documents"
         fun accepts(uri: Uri) = uri.authority == AUTHORITY
+
+        /**
+         * True when the document [id] has the name [path] asks for. Only the name counts, because Android 10 answers
+         * `home:Notes` for what was asked for as `primary:Documents/Notes`. Both ids open the same file.
+         */
+        fun isNamed(id: String, path: String) = id.substringAfter(':').leaf() == path.leaf()
     }
 }

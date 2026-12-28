@@ -66,4 +66,5 @@ Agreed with the owner in December 2026 unless marked otherwise.
 - After a touch, Android keeps the first arrow or page key for itself. `MainActivity.dispatchKeyEvent` recovers it, or the first pedal press would be lost.
 - When a phone stutters, Android skips finger positions. `readerTouch` therefore also counts the place where the finger lifts, or a quick swipe would be lost.
 - `pointerInput` keeps the first state it was given. State made with `remember(key)` is replaced when the key changes, so the finger would then move an old copy. This froze the crop corners in beta 5.
+- Android 10 calls the inside of Documents `home:…`, other versions `primary:Documents/…`. `SafTree.create` therefore compares names, not whole ids. Up to 1.0.5 no library could be made there on Android 10.
 - Do Not Disturb uses the app's own rule, so leaving the notes, or a crash, never leaves the phone silent.
