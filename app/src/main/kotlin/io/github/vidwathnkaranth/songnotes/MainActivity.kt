@@ -87,7 +87,7 @@ import io.github.vidwathnkaranth.songnotes.feature.song.NewSongScreen
 import io.github.vidwathnkaranth.songnotes.feature.song.SongScreen
 import io.github.vidwathnkaranth.songnotes.feature.welcome.UpdateScreen
 import io.github.vidwathnkaranth.songnotes.feature.welcome.WelcomeScreen
-import io.github.vidwathnkaranth.songnotes.feature.welcome.rememberUpdateNeeded
+import io.github.vidwathnkaranth.songnotes.feature.welcome.rememberUpdate
 import io.github.vidwathnkaranth.songnotes.feature.welcome.rememberFolderPicker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -202,10 +202,11 @@ private fun Root(activity: MainActivity) {
     }
     // Only the library gives way to the update: never open notes, half-typed lyrics or a running recording.
     val recording by app.sound.recording.collectAsStateWithLifecycle()
-    val mustUpdate = rememberUpdateNeeded() && stack.lastOrNull() == Route.Home && recording == null
+    var skipUpdate by remember { mutableStateOf(false) }
+    val update = rememberUpdate().takeIf { !skipUpdate && stack.lastOrNull() == Route.Home && recording == null }
     AppTheme(dark) {
         Box(Modifier.fillMaxSize().stageLight()) {
-            if (mustUpdate) UpdateScreen() else when (val now = state) {
+            if (update != null) UpdateScreen(update) { skipUpdate = true } else when (val now = state) {
                 LibraryState.Starting -> Unit
                 is LibraryState.NoFolder -> WelcomeScreen(now.lost)
                 is LibraryState.Ready -> if (settings.setupDone) Screens(activity, now, stack) else PermissionsScreen { app.settings.update { it.copy(setupDone = true) } }

@@ -251,7 +251,9 @@ fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: 
     val whole = found?.pages?.isNotEmpty() == true
     WhereScreen(
         "Import song", songs, songs.find { !it.readOnly && it.isCalled(found?.title.orEmpty()) }, if (whole) "Merge with" else "Add to", "It will be called “$free”",
-        "Only what it doesn’t have yet is added, at the end. Your own pages and recordings stay as they are.", found != null, busy, onClose, ::add,
+        "Only what it doesn’t have yet is added, at the end. Your own pages and recordings stay as they are.", found != null, busy, onClose,
+        // Not ::add. Compose takes two of those for the same even after “free” has changed, and the song was then saved without its name.
+        { add(it) },
     ) {
         val data = found ?: return@WhereScreen
         Cover(data.id, data.title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall)

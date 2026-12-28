@@ -184,7 +184,7 @@ class Library(
     /** Null on success, otherwise what to tell the user. */
     suspend fun openFolder(uri: Uri, create: Boolean): String? = withContext(Dispatchers.IO) {
         if (!SafTree.accepts(uri)) {
-            return@withContext "Choose a folder on this device or its memory card, not in a cloud app."
+            return@withContext "This folder can’t hold a library. Open the picker’s side menu (☰), choose the internal storage and pick a folder there, not Downloads or a cloud app."
         }
         try {
             context.contentResolver.takePersistableUriPermission(

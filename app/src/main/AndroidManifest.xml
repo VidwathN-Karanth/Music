@@ -9,8 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Only for "Lyrics from a website" and the cards of music links, and only after the user saved or asked. -->
+    <!-- Only for "Lyrics from a website" and the cards of music links, and only after the user saved or asked. Also to look for a newer version. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Opens a newer version from GitHub in Android's installer. Take this out before the app goes to the Play Store, which forbids it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Google's scanner library asks for this; it works without. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 

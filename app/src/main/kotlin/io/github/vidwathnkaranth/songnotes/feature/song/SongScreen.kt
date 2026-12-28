@@ -94,7 +94,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -139,7 +138,7 @@ import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 
-/** One song: its pages and its recordings. [wide] shows both together, as on a tablet in landscape. */
+/** One song: its pages and its recordings, side by side. [wide] is the right side of a tablet in landscape. */
 @Composable
 fun SongScreen(
     song: Song, wide: Boolean, onBack: (() -> Unit)?, onRead: (pageId: String?) -> Unit,
@@ -284,13 +283,12 @@ fun SongScreen(
         }
         if (song.data.tags.isNotEmpty()) Tags(song.data.tags, Modifier.padding(top = Dim.s))
         if (locked) Text("Made with a newer version of the app, so it can only be viewed.", Modifier.padding(top = Dim.s), color = Ui.c.accent, style = Type.small)
-        if (!wide) Tabs(listOf(0 to "Notes", 1 to "Listen"), sections.currentPage, ::open, Modifier.padding(top = Dim.m), at = ::along)
+        Tabs(listOf(0 to "Notes", 1 to "Listen"), sections.currentPage, ::open, Modifier.padding(top = Dim.m), at = ::along)
     }
 
     fun LazyGridScope.notes(drag: ReorderableLazyGridState, top: Dp) {
         item(span = { GridItemSpan(maxLineSpan) }, contentType = "h1") {
             Column(Modifier.padding(top = top)) {
-                if (wide) Heading("Notes")
                 if (pages.isNotEmpty()) {
                     // The same height with and without the button, or the page would slip away under the finger that holds it.
                     Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), verticalAlignment = Alignment.CenterVertically) {
@@ -327,7 +325,7 @@ fun SongScreen(
     }
 
     // An empty Listen shows big buttons to add something. Once there is music it comes first,
-    // and on a phone the buttons become a slim bar below the list that never scrolls away.
+    // and the buttons become a slim bar below the list that never scrolls away.
     val hasMusic = tracks.isNotEmpty() || videos.isNotEmpty() || song.links.isNotEmpty()
     val addFile = { addAudio.launch(arrayOf("audio/*")) }
     val addLink = { linking = Video(newId(), "", "") }
@@ -335,26 +333,23 @@ fun SongScreen(
     @Composable
     fun AddBar() = Row(Modifier.fillMaxWidth().background(Ui.c.background).padding(horizontal = edge, vertical = Dim.s), Arrangement.spacedBy(Dim.s)) {
         val recordingHere = nowRecording?.songId == song.id
-        RecordButton(recordingHere, nowRecording?.startedAt, Modifier.weight(if (recordingHere) 1.6f else 1f), true, ::record)
+        RecordButton(recordingHere, nowRecording?.startedAt, Modifier.weight(if (recordingHere) 1.6f else 1f), true) { record() }
         AddButton("File", Icons.Add, Modifier.weight(1f).semantics { contentDescription = "Add file" }, true, addFile)
         AddButton("Link", Icons.Link, Modifier.weight(1f).semantics { contentDescription = "Add link" }, true, addLink)
     }
 
     fun LazyGridScope.listen(drag: ReorderableLazyGridState, top: Dp) {
-        if (wide || !hasMusic) item(span = { GridItemSpan(maxLineSpan) }, contentType = "adds") {
-            Column(Modifier.padding(top = if (wide) Dim.l else top + Dim.xl), Arrangement.spacedBy(Dim.m)) {
+        if (!hasMusic) item(span = { GridItemSpan(maxLineSpan) }, contentType = "adds") {
+            Column(Modifier.padding(top = top + Dim.xl), Arrangement.spacedBy(Dim.m)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalAlignment = Alignment.CenterVertically) {
-                    if (wide) Box(Modifier.weight(1f)) { Heading("Listen") }
-                    val each = if (wide) Modifier else Modifier.weight(1f)
-                    RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, each, wide, ::record)
-                    AddButton("Add file", Icons.Add, each, wide, addFile)
-                    if (wide) AddButton("Add link", Icons.Link, each, true, addLink)
+                    RecordButton(nowRecording?.songId == song.id, nowRecording?.startedAt, Modifier.weight(1f), false) { record() }
+                    AddButton("Add file", Icons.Add, Modifier.weight(1f), false, addFile)
                 }
-                if (!wide) AddButton("Add link", Icons.Link, Modifier.fillMaxWidth(), false, addLink)
-                Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = if (wide) TextAlign.End else TextAlign.Center)
+                AddButton("Add link", Icons.Link, Modifier.fillMaxWidth(), false, addLink)
+                Text("YouTube, Spotify, Apple Music, YouTube Music", Modifier.fillMaxWidth(), color = Ui.c.muted, style = Type.small, textAlign = TextAlign.Center)
             }
         } else item(span = { GridItemSpan(maxLineSpan) }, contentType = "room") { Spacer(Modifier.height(top)) }
-        if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Setlists never show them.", wide) }
+        if (tracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Recordings", "They play only when you press play. Setlists never show them.") }
         itemsIndexed(tracks, { _, t -> t.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "track" }) { i, track ->
             ReorderableItem(drag, track.id) {
                 TrackRow(
@@ -364,7 +359,7 @@ fun SongScreen(
                 )
             }
         }
-        if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Setlists never show them.", wide) }
+        if (videos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("YouTube videos", "Setlists never show them.") }
         itemsIndexed(videos, { _, v -> v.id }, { _, _ -> GridItemSpan(maxLineSpan) }, { _, _ -> "video" }) { i, video ->
             ReorderableItem(drag, video.id) {
                 Row(
@@ -391,7 +386,7 @@ fun SongScreen(
                 }
             }
         }
-        if (song.links.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Music apps", "Only here in the library, never in setlists or on stage.", wide) }
+        if (song.links.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "h2") { ListHead("Music apps", "Only here in the library, never in setlists or on stage.") }
         items(song.links, { it.id }, { GridItemSpan(maxLineSpan) }, { "music" }) { link ->
             MusicCardRow(song, link, { openLink(context, link.url) }, { app.library.loadCard(song.id, link) }, { sendMusic(link.title.ifEmpty { "music link" }) { it.copy(links = listOf(link)) } }, { app.library.removeLink(song.id, link) })
         }
@@ -401,17 +396,13 @@ fun SongScreen(
     fun Items(list: LazyGridState, modifier: Modifier, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
         GridCells.Fixed(columns),
         // A tap beside the pages ends selecting and changes nothing. Pages and buttons take their own taps first.
-        modifier.pointerInput(song.id, choosing) { if (choosing) detectTapGestures { picked = emptySet() } }, list, PaddingValues(edge, if (wide) Dim.xl else Dim.none, edge, Dim.xl),
+        modifier.pointerInput(song.id, choosing) { if (choosing) detectTapGestures { picked = emptySet() } }, list, PaddingValues(edge, Dim.none, edge, Dim.xl),
         horizontalArrangement = Arrangement.spacedBy(if (wide) Dim.l else Dim.dot), verticalArrangement = Arrangement.spacedBy(Dim.s), content = content,
     )
 
     Box {
         Column(Modifier.fillMaxSize().then(if (wide || behindClock) Modifier else Modifier.statusBarsPadding()).navigationBarsPadding()) {
-            if (wide) Items(notesList, Modifier.weight(1f)) {
-                item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") { Head() }
-                notes(notesDrag, Dim.none)
-                listen(notesDrag, Dim.none)
-            } else Box(Modifier.weight(1f).clipToBounds()) {
+            Box(Modifier.weight(1f).clipToBounds()) {
                 val top = with(LocalDensity.current) { headHeight.toDp() }
                 // Listen is ready before the first swipe, so it never slides in empty.
                 if (headHeight > 0) HorizontalPager(sections, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { section ->
@@ -424,7 +415,7 @@ fun SongScreen(
                         if (section == 1 && hasMusic) AddBar()
                     }
                 }
-                Box(Modifier.graphicsLayer { translationY = -lifted() }.onSizeChanged { headHeight = it.height }.then(ShareTouch).padding(horizontal = edge)) { Head() }
+                Box(Modifier.graphicsLayer { translationY = -lifted() }.onSizeChanged { headHeight = it.height }.then(ShareTouch).padding(horizontal = edge).padding(top = if (wide) Dim.xl else Dim.none)) { Head() }
             }
             if (choosing) BottomBar {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(Dim.s)) {
@@ -566,9 +557,6 @@ private fun MusicCardRow(song: Song, link: MusicLink, onOpen: () -> Unit, onLoad
 }
 
 @Composable
-private fun Heading(text: String) = Text(text, Modifier.padding(vertical = Dim.s).semantics { heading() }, color = Ui.c.text, style = Type.tab)
-
-@Composable
 private fun RecordButton(on: Boolean, startedAt: Long?, modifier: Modifier, small: Boolean, onClick: () -> Unit) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(on) { while (on) { now = SystemClock.elapsedRealtime(); delay(500) } }
@@ -580,8 +568,8 @@ private fun AddButton(text: String, icon: ImageVector, modifier: Modifier, small
     LineButton(text, onClick, modifier, small, leading = { Icon(icon, null, Modifier.size(Dim.iconSmall), Ui.c.text) })
 
 @Composable
-private fun ListHead(title: String, note: String, wide: Boolean) = Column {
-    if (wide) Heading(title) else Section(title)
+private fun ListHead(title: String, note: String) = Column {
+    Section(title)
     Text(note, color = Ui.c.muted, style = Type.small)
 }
 

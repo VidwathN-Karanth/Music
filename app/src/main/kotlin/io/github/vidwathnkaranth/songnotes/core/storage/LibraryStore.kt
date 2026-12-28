@@ -101,7 +101,8 @@ class LibraryStore(
         val names = tree.list(path)?.map { it.name } ?: return null
         val main = if (SONG in names) read(SongFile.serializer(), "$path/$SONG") else Parsed.Damaged
         when (main) {
-            is Parsed.Good -> return Song(folder, main.value, readOnly)
+            // Versions 1.0.4 to 1.0.7 could import a song without its name. The folder’s name is better than nothing.
+            is Parsed.Good -> return Song(folder, main.value.let { if (it.title.isBlank()) it.copy(title = folder) else it }, readOnly)
             is Parsed.Newer -> return Song(
                 folder, main.value ?: SongFile(id = "newer-$folder", title = folder), readOnly = true,
             )
@@ -336,7 +337,7 @@ class LibraryStore(
 
     /** Adds an exported song as a new one, called [title] if that is given. [open] is called twice. On any failure nothing is left behind. */
     fun importSong(title: String? = null, open: () -> InputStream): Song {
-        val data = open().use(::peekSong).let { it.copy(title = title ?: it.title) }
+        val data = open().use(::peekSong).let { it.copy(title = title?.ifBlank { null } ?: it.title) }
         val folder = freeName(SONGS, safeName(data.title).ifEmpty { "Song" })
         val path = "$SONGS/$folder"
         val files = filesOf(data)

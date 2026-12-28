@@ -444,6 +444,10 @@ class LibraryStoreTest {
         assertEquals(song.pages.map { it.file to it.edit }, got.pages.map { it.file to it.edit })
         assertEquals(listOf("Class", "First", "Hill", song.data.picture), listOf(got.audio[0].label, got.videos[0].label, got.links[0].title, got.data.picture))
         for (f in listOf("pages/b.jpg", "audio/class.m4a", got.data.picture!!)) assertEquals(File(root, "Songs/Vatapi/$f").readText(), File(otherRoot, "Songs/Vatapi/$f").readText())
+        // An import never ends up without a name, and a song that 1.0.4 to 1.0.7 saved without one shows its folder's name.
+        assertEquals("Vatapi", other.importSong("") { sent.inputStream() }.title)
+        other.saveSong(got.copy(data = got.data.copy(title = "")))
+        assertEquals(got, storeOn(FileTree(otherRoot)).loadSong("Vatapi"))
         // The sender importing it again gets a second song with ids of its own.
         val again = store.importSong { sent.inputStream() }
         assertEquals("Vatapi 2", again.folder)

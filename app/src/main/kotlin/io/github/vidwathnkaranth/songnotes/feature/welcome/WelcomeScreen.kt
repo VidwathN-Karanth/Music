@@ -1,7 +1,8 @@
 package io.github.vidwathnkaranth.songnotes.feature.welcome
 
 import io.github.vidwathnkaranth.songnotes.core.design.Staff
-import android.net.Uri
+import android.os.Build
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
@@ -54,15 +56,27 @@ import io.github.vidwathnkaranth.songnotes.core.design.Ui
 import io.github.vidwathnkaranth.songnotes.core.storage.SafTree
 import kotlinx.coroutines.launch
 
-/** Opens Android's folder picker at Documents. Used here and in Settings. */
+/**
+ * Opens Android's folder picker at Documents, or at the internal storage on Android 10. Used here and in Settings.
+ * The picker of Android 10 hides the internal storage and opens at Downloads, which cannot hold a library. The intent
+ * made by the storage itself brings it back.
+ */
 @Composable
 fun rememberFolderPicker(create: Boolean, onResult: (problem: String?) -> Unit): () -> Unit {
     val library = LocalApp.current.library
+    val storage = LocalContext.current.getSystemService(StorageManager::class.java)
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) scope.launch { onResult(library.openFolder(uri, create)) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let { uri -> scope.launch { onResult(library.openFolder(uri, create)) } }
     }
-    return { picker.launch(DocumentsContract.buildDocumentUri(SafTree.AUTHORITY, "primary:Documents")) }
+    return {
+        val intent = storage.primaryStorageVolume.createOpenDocumentTreeIntent()
+        // From Android 11 on, the top of the internal storage may not be chosen.
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) {
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(SafTree.AUTHORITY, "primary:Documents"))
+        }
+        picker.launch(intent)
+    }
 }
 
 @Composable

@@ -11,7 +11,7 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Song details | Open question | Title and tags only | Raga, tala and so on can be tags |
 | Cleanup | Open question | "Check removed marks" and "Bring back brush" | Clean can take out faint pencil |
 | Scanner | Open question | "Scan page", through Google Play services | Google's usage statistics are switched off in the manifest |
-| Internet | No permission in version 1 | Allowed, in `core/web/Web.kt` only | Lyrics from a website, and title and cover of music links. Nothing is fetched unless asked |
+| Internet | No permission in version 1 | Allowed, in `core/web/Web.kt` only | Lyrics from a website, title and cover of music links, and since 1.0.8 looking for a newer version and downloading it. Only that last one happens without being asked; it sends nothing about the user or the device |
 | Look | "Dark stage" and "Manuscript", first screens | "Concert hall" and a light "Manuscript", `design/concert-hall` | Owner found the first look plain |
 | App name | Also in Kannada on the first screen | Latin letters only, new fonts | Owner's choice. Titles typed in any script still display |
 | Setlists | A list of songs | Each song can show its own parts in its own order, per setlist | Ticks in the library are the default; "What shows" in a setlist is a copy and never changes the library |
@@ -29,7 +29,7 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Page ticks | Always on the page | Small squares that appear after holding a page, until Done or Back | Owner's choice |
 | Pages left out of setlists | Faded | The picture stays as edited and says "Not in setlists" | Fading looked as if an edit had not been saved |
 | What a setlist holds | Songs with their recordings | Pages and lyrics only. Recordings and videos have no tick and never reach a setlist; notes opened from the library still have Listen | Owner's choice after beta 6 |
-| Notes and Listen | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
+| Notes and Listen | Two tabs that swap, both together on a tablet | They lie side by side and slide with the finger, on tablets too | Owner's choice |
 | Adding in Listen | Buttons above the lists | Big buttons while a song has no music, then a slim bar below the list that never scrolls away | Songs come first, and the buttons stay easy to find |
 | Stage lock | Only page turns | Zoom works too, with a switch in Settings, on by default | Owner's choice. Menus stay locked either way |
 | Reader bars in landscape | Same as portrait | Slim, icon beside its name, on phones | Leaves the height to the notes |
@@ -43,8 +43,8 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Order of the library | Recently opened | The user's own order, kept in `library.json`. Hold a song and drag it, or let go for the menu. Every start of the app begins with it; a library that starts empty shows the newest first until the next start | Owner's choice |
 | Library and Setlists | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
 | Writing on a page | Left for later | A pencil in the top bar of notes opened from the library, which shows after one tap on the page (“Edit page” has a gear, so the two are not mixed up): black, red, blue, green, four widths shown as lines above the colours, eraser, undo and redo. Setlists show the writing and offer no pencil. It is saved by itself in `song.json` as strokes drawn over the page, so the original file is never changed | Owner's choice. The plan had pen notes for a later version |
-| Turning on stage | Swipe, edge tap or pedal | Also a big arrow in each bottom corner, in setlists and wherever Stage lock is on. They follow the same shortest time between turns | Owner's choice |
-| Updates | Not planned | When the Play Store has a newer version, the library gives way to a screen that leads there. The Play Store on the phone is asked, so the app itself does not go online. It never covers open notes, typing or a recording. Without internet, or when the app was not installed from the Play Store, nothing is blocked | Owner's choice. A concert hall without internet must not stop the app |
+| Turning by arrow | Swipe, edge tap or pedal | Also a big arrow in each bottom corner, in setlists and in notes opened from the library. They follow the same shortest time between turns and make room for the bars after a tap | Owner's choice |
+| Updates | Not planned | At the start, and at most once an hour, the app looks for a newer release on GitHub. The library then gives way to a screen that downloads it and opens Android's installer, which always asks the user to confirm. A copy from the Play Store asks the Play Store instead. It never covers open notes, typing or a recording. Without internet nothing is blocked, and when the update fails the library can be opened without it | Owner's choice. A concert hall without internet must not stop the app. Release tags must be `vX.Y.Z` with the APK attached. Before the Play Store: remove `REQUEST_INSTALL_PACKAGES` and the GitHub part, because Google forbids apps there to update themselves |
 | Page cards | Name only | A red dot for pages that setlists show, a PDF sign for PDFs and scroll-down lyrics | Owner's choice |
 | Selected pages as PDF | Not planned | Save as PDF beside the other buttons for selected pages, in the order of the song | Owner's choice |
 | Scroll bar | None | Always visible in the library and the setlists while there is more than fits | Owner's choice |
@@ -67,4 +67,5 @@ Agreed with the owner in December 2026 unless marked otherwise.
 - When a phone stutters, Android skips finger positions. `readerTouch` therefore also counts the place where the finger lifts, or a quick swipe would be lost.
 - `pointerInput` keeps the first state it was given. State made with `remember(key)` is replaced when the key changes, so the finger would then move an old copy. This froze the crop corners in beta 5.
 - Android 10 calls the inside of Documents `home:…`, other versions `primary:Documents/…`. `SafTree.create` therefore compares names, not whole ids. Up to 1.0.5 no library could be made there on Android 10.
+- The folder picker of Android 10 hides the internal storage and opens at Downloads, whose folders cannot be used. `rememberFolderPicker` therefore starts from `StorageVolume.createOpenDocumentTreeIntent()`, which shows it.
 - Do Not Disturb uses the app's own rule, so leaving the notes, or a crash, never leaves the phone silent.

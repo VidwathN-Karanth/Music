@@ -386,9 +386,9 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
 
         if (settings.timer) ProgressLine({ timerShare.floatValue }, Modifier.align(Alignment.BottomCenter), Stage.background, Stage.accent, Dim.timerLine)
 
-        // On stage: in a setlist, and wherever Stage lock is on. The bars take this place while they are open.
-        val stage = (isSetlist || locked) && !controls && sheet != null
-        if (stage) StageFooter(
+        // The bars take this place while they are open.
+        val arrows = !controls && sheet != null
+        if (arrows) StageFooter(
             size.width > size.height, if (next != null) "Next: $next" else if (locked) "$number of $total" else null,
             canTurn = { dir -> scroller?.canStep(dir) == true || book.canTurn(dir) }, onTurn = { dir -> timerPaused = true; turn(dir) },
             onUnlock = if (locked) { { locked = false; controls = true } } else null,
@@ -396,7 +396,7 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
         if (settings.timer && timerPaused) {
             Text(
                 "Timer paused. Tap to go on",
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (stage) Dim.stageArrow + Dim.xl + Dim.s else if (controls) toolsHeight + Dim.s else Dim.huge).clip(Shapes.pill)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (arrows) Dim.stageArrow + Dim.xl + Dim.s else if (controls) toolsHeight + Dim.s else Dim.huge).clip(Shapes.pill)
                     .background(Stage.panel).clickable(role = Role.Button) { timerPaused = false }.padding(horizontal = Dim.l, vertical = Dim.m),
                 color = Stage.text, style = Type.small,
             )
@@ -564,7 +564,7 @@ private fun Tool(slim: Boolean, label: String, icon: ImageVector, onClick: () ->
 }
 
 /**
- * What lies over the notes on stage: a big arrow in each bottom corner, and between them the place and, while Stage lock is on, the unlock button.
+ * What lies over the notes, on stage and in the library: a big arrow in each bottom corner, and between them the place and, while Stage lock is on, the unlock button.
  * [onUnlock] is null while it is off. [wide] puts it all in one line.
  */
 @Composable

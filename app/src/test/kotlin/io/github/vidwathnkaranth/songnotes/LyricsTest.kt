@@ -16,6 +16,7 @@ import io.github.vidwathnkaranth.songnotes.core.model.pagesFor
 import io.github.vidwathnkaranth.songnotes.core.model.shownWith
 import io.github.vidwathnkaranth.songnotes.core.model.webLink
 import io.github.vidwathnkaranth.songnotes.core.model.youtubeLink
+import io.github.vidwathnkaranth.songnotes.core.web.isNewer
 import io.github.vidwathnkaranth.songnotes.core.model.MusicCard
 import io.github.vidwathnkaranth.songnotes.core.model.MusicLink
 import io.github.vidwathnkaranth.songnotes.core.model.MusicService
@@ -157,5 +158,11 @@ class LyricsTest {
         val with = song.copy(data = song.data.copy(links = listOf(MusicLink("m", "https://open.spotify.com/track/1"))))
         assertEquals(song.copyOf(null), with.copyOf(null))
         assertEquals(emptyList<MusicLink>(), with.shownWith(null).links)
+    }
+
+    @Test
+    fun `only a higher version number is an update`() {
+        for (tag in listOf("v1.0.10", "v1.1", "v2.0.0", "1.0.9.1")) assertTrue(tag, isNewer(tag, "1.0.9"))
+        for (tag in listOf("v1.0.9", "1.0.9.0", "v1.0.8", "v0.9.10", "latest", "")) assertFalse(tag, isNewer(tag, "1.0.9"))
     }
 }

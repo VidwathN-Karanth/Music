@@ -267,10 +267,10 @@ fun EditorScreen(song: Song, page: Page, number: Int, onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Ui.c.background).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = Dim.button).padding(horizontal = Dim.s), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            TextAction("Cancel", false, ::close)
+            TextAction("Cancel", false, { close() })
             Text("Edit page $number", Modifier.weight(1f), color = Ui.c.text, style = Type.tab, textAlign = TextAlign.Center)
             IconBtn(Icons.Undo, "Undo", { edit = history.last(); history = history.dropLast(1) }, enabled = history.isNotEmpty())
-            TextAction("Save", true, ::save)
+            TextAction("Save", true, { save() })
         }
         val config = LocalConfiguration.current
         if (config.screenWidthDp > config.screenHeightDp) {
