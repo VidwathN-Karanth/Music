@@ -3,6 +3,7 @@ package io.github.vidwathnkaranth.songnotes
 import io.github.vidwathnkaranth.songnotes.core.model.namedIn
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
 import io.github.vidwathnkaranth.songnotes.core.model.freeTitle
+import io.github.vidwathnkaranth.songnotes.core.model.freeTitles
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.model.PenStroke
 import io.github.vidwathnkaranth.songnotes.core.model.PenColor
@@ -503,6 +504,30 @@ class LibraryStoreTest {
         assertEquals("Vatapi", found("vatapi_class.m4a"))
         assertEquals("Vatapi Ganapatim", found("AUD-1.opus", "Vatapi Ganapatim Page 1.jpg"))
         assertEquals(listOf(null, null), listOf(found("Ragamalika.mp3"), found("IMG-20261227-WA0001.jpg")))
+    }
+
+    @Test fun `several songs in one file come out as they went in`() {
+        val one = newSong()
+        val two = store.importSong("Endaro") { java.io.ByteArrayOutputStream().also { store.exportSong(one, it) }.toByteArray().inputStream() }
+        val sent = java.io.ByteArrayOutputStream().also { store.exportSongs(listOf(two, one), it) }.toByteArray()
+        val otherRoot = temp.newFolder("friend")
+        val other = storeOn(FileTree(otherRoot)).apply { openOrCreate() }
+        val files = other.splitSongs(sent.inputStream(), temp.newFolder())
+        assertEquals(listOf("Endaro", "Vatapi"), files.map { other.peekSong(it.inputStream()).title })
+        for (f in files) other.importSong { f.inputStream() }
+        // Read again from the folder, as after a restart.
+        val back = storeOn(FileTree(otherRoot))
+        for (song in listOf(one, two)) {
+            assertEquals(song.pages.map { it.file }, back.loadSong(song.folder)!!.pages.map { it.file })
+            for (p in song.pages) assertEquals(File(root, "Songs/${song.folder}/${p.file}").readText(), File(otherRoot, "Songs/${song.folder}/${p.file}").readText())
+        }
+        // One song, or something else, is not taken apart. Half a file is refused, and no name in a file leads out of the folder.
+        val single = java.io.ByteArrayOutputStream().also { store.exportSong(one, it) }.toByteArray()
+        for (b in listOf(single, "text".encodeToByteArray(), zip("a.txt" to "x"))) assertEquals(emptyList<File>(), other.splitSongs(b.inputStream(), temp.newFolder()))
+        assertThrows(Told::class.java) { other.splitSongs(sent.copyOf(sent.size / 2).inputStream(), temp.newFolder()) }
+        val dir = temp.newFolder()
+        assertEquals(listOf(File(dir, "0.zip")), other.splitSongs(zip("../../escape.zip" to "x", "__MACOSX/._1.zip" to "x").inputStream(), dir))
+        assertEquals(listOf("Vatapi (1)", "Hari", "hari (1)", "Vatapi (2)"), listOf(one).freeTitles(listOf("Vatapi", "Hari", "hari", "vatapi")).map { it.replaceFirst("vatapi", "Vatapi") })
     }
 
     @Test fun `a bad song file adds nothing`() {

@@ -26,7 +26,9 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.EOFException
+import java.io.File
 import java.io.FileNotFoundException
+import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -300,6 +302,50 @@ class LibraryStore(
             val input = try { tree.open("${song.path}/$file") } catch (e: FileNotFoundException) { throw Told("“${file.leaf()}” is missing from this song’s folder, so the song was not exported.", e) }
             input.use { it.copyTo(zip, 256 * 1024) }
         }
+    }
+
+    /** Packs several songs into one file: a zip that holds the export of each song, in this order. */
+    fun exportSongs(songs: List<Song>, out: OutputStream) = ZipOutputStream(out).use { zip ->
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        // Closing one song must not close the file around it.
+        val part = object : FilterOutputStream(zip) {
+            override fun write(b: ByteArray, off: Int, len: Int) = zip.write(b, off, len)
+            override fun close() = flush()
+        }
+        songs.forEachIndexed { i, song ->
+            zip.putNextEntry(ZipEntry("${i + 1} ${safeName(song.title)}.zip"))
+            try { exportSong(song, part) } catch (e: Told) { throw Told("“${song.title}”: ${e.message}", e) }
+        }
+    }
+
+    /** Takes a file with several songs apart into [dir], one file for each song. Empty for any other file, also one that holds a single song. */
+    fun splitSongs(input: InputStream, dir: File): List<File> {
+        val songs = mutableListOf<File>()
+        var room = MOST_BYTES
+        try {
+            ZipInputStream(input).use { zip ->
+                for (entry in generateSequence { zip.nextEntry }.take(MOST_FILES)) {
+                    if (entry.name == SONG) return emptyList()
+                    // A Mac adds hidden files of its own.
+                    if (!entry.name.endsWith(".zip", true) || entry.name.leaf().startsWith(".")) continue
+                    // The name in the zip is never used as a place on the device.
+                    val file = File(dir, "${songs.size}.zip").also { songs += it }
+                    file.outputStream().use { out ->
+                        val part = ByteArray(256 * 1024)
+                        while (true) {
+                            val n = zip.read(part)
+                            if (n < 0) break
+                            room -= n
+                            if (room < 0) throw Told("This file is too big to import.")
+                            out.write(part, 0, n)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            throw if (e is ZipException || e is EOFException || e is IllegalArgumentException) Told(CUT_OFF, e) else e
+        }
+        return songs
     }
 
     /**

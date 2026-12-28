@@ -64,6 +64,9 @@ sealed interface LibraryState {
 /** A page the user chose but has not saved yet. */
 data class Incoming(val id: String, val uri: Uri, val name: String, val pdfPage: Int? = null)
 
+/** A song in an exported file: what it holds and where to read it. */
+class SentSong(val uri: Uri, val data: SongFile)
+
 /**
  * The one place the screens talk to about songs and setlists.
  *
@@ -281,6 +284,18 @@ class Library(
         }
     }
 
+    /** Several songs in one file. A single one goes out as always, which older versions can read too. */
+    suspend fun exportSongs(ids: List<String>): Uri? {
+        ids.singleOrNull()?.let { return exportSong(it) }
+        val songs = ids.mapNotNull { ready?.song(it) }
+        return copying("Exporting ${songs.size} songs") {
+            songs.find { it.readOnly }?.let { throw Told("“${it.title}” was made with a newer version of the app, so it can’t be exported. Take it out of the selection.") }
+            val file = exportFile("${songs.size} songs", ".zip")
+            file.outputStream().use { store.exportSongs(songs, it) }
+            shared(file)
+        }
+    }
+
     private fun exportFile(name: String, ext: String) =
         File(File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }, LibraryStore.safeName(name).ifEmpty { "Song" } + ext)
 
@@ -335,12 +350,23 @@ class Library(
         }
     }
 
+    private val sentDir = File(context.cacheDir, "import")
+
+    fun forgetSent() { scope.launch(Dispatchers.IO) { sentDir.deleteRecursively() } }
+
     private fun openSong(uri: Uri) = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
 
-    /** What an exported song holds, or null after saying why it cannot be imported. */
-    suspend fun peekSong(uri: Uri): SongFile? = withContext(Dispatchers.IO) {
+    /** Every song in an exported file, or null after saying why it cannot be imported. Songs that came together wait in the cache until [forgetSent]. */
+    suspend fun sentSongs(uri: Uri): List<SentSong>? = withContext(Dispatchers.IO) {
         try {
-            openSong(uri).use(store::peekSong)
+            sentDir.deleteRecursively(); sentDir.mkdirs()
+            val files = openSong(uri).use { store.splitSongs(it, sentDir) }
+            if (files.isEmpty()) return@withContext listOf(SentSong(uri, openSong(uri).use(store::peekSong)))
+            var problem: Told? = null
+            val songs = files.mapNotNull { file -> try { SentSong(Uri.fromFile(file), file.inputStream().use(store::peekSong)) } catch (e: Told) { problem = e; null } }
+            if (songs.isEmpty()) throw problem!!
+            if (songs.size < files.size) say("${files.size - songs.size} of ${files.size} songs in this file can’t be read.")
+            songs
         } catch (e: FileNotFoundException) { say("This file can’t be opened any more. Choose it again."); null
         } catch (e: IOException) { say(explain(e, "This file can’t be read.")); null
         } catch (_: SecurityException) { say("This file can’t be opened any more. Choose it again."); null }

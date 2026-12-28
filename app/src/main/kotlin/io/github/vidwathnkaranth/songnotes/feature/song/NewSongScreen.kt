@@ -28,6 +28,7 @@ import io.github.vidwathnkaranth.songnotes.core.storage.LibraryStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import io.github.vidwathnkaranth.songnotes.core.model.SongFile
+import io.github.vidwathnkaranth.songnotes.core.storage.SentSong
 import io.github.vidwathnkaranth.songnotes.core.design.summary
 import io.github.vidwathnkaranth.songnotes.core.design.Cover
 import androidx.compose.runtime.LaunchedEffect
@@ -154,6 +155,16 @@ private fun rememberSend(): (title: String, type: String, make: suspend () -> Ur
     }
 }
 
+/** Packs songs into one file for this app and sends it. [onMade] is called once the file is there. */
+@Composable
+fun rememberSongsExport(): (songs: List<Song>, onMade: () -> Unit) -> Unit {
+    val library = LocalApp.current.library
+    val send = rememberSend()
+    return { songs, onMade ->
+        send("Export ${songs.singleOrNull()?.title ?: "${songs.size} songs"}", "application/zip") { library.exportSongs(songs.map { it.id })?.also { onMade() } }
+    }
+}
+
 /** Packs a song into a file for this app, or its notes into a [pdf], and sends it. */
 @Composable
 fun rememberExport(pdf: Boolean = false): (Song) -> Unit {
@@ -229,15 +240,18 @@ private const val NEW = ""
 fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: (String) -> Unit) {
     val library = LocalApp.current.library
     val scope = rememberCoroutineScope()
-    var found by remember { mutableStateOf<SongFile?>(null) }
+    var sent by remember { mutableStateOf<List<SentSong>?>(null) }
+    val found = sent?.get(0)?.data
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(uri) { found = library.peekSong(uri); if (found == null) onClose() }
-    val free = found?.let { songs.freeTitle(it.title) }.orEmpty()
+    LaunchedEffect(uri) { sent = library.sentSongs(uri); if (sent == null) onClose() }
+    sent?.takeIf { it.size > 1 }?.let { return ImportSongsScreen(it, songs) { library.forgetSent(); onClose() } }
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    val free = found?.let { songs.freeTitle(typed.orEmpty().trim().take(200).ifEmpty { it.title }) }.orEmpty()
     fun add(into: Song?) {
         if (busy) return
         busy = true
         scope.launch {
-            val id = library.importSong(uri, free, into?.id)
+            val id = library.importSong(sent?.get(0)?.uri ?: uri, free, into?.id)
             if (id != null && into != null) {
                 val now = library.ready?.song(id)?.data ?: into.data
                 val new = now.copy(pages = now.pages - into.pages.toSet(), audio = now.audio - into.audio.toSet(), videos = now.videos - into.videos.toSet(), links = now.links - into.links.toSet()).contents()
@@ -253,7 +267,7 @@ fun ImportSongScreen(uri: Uri, songs: List<Song>, onClose: () -> Unit, onAdded: 
         "Import song", songs, songs.find { !it.readOnly && it.isCalled(found?.title.orEmpty()) }, if (whole) "Merge with" else "Add to", "It will be called “$free”",
         "Only what it doesn’t have yet is added, at the end. Your own pages and recordings stay as they are.", found != null, busy, onClose,
         // Not ::add. Compose takes two of those for the same even after “free” has changed, and the song was then saved without its name.
-        { add(it) },
+        { add(it) }, typed ?: found?.title, { typed = it },
     ) {
         val data = found ?: return@WhereScreen
         Cover(data.id, data.title, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall)
@@ -275,10 +289,13 @@ fun ImportFilesScreen(uris: List<Uri>, songs: List<Song>, onClose: () -> Unit, o
         withContext(Dispatchers.IO) { uris.map(library::nameOf) to uris.any(library::isAudio) }.let { audio = it.second; names = it.first }
     }
     val first = names?.firstOrNull().orEmpty()
-    val title = songs.freeTitle(first.substringBeforeLast('.').trim().take(200).ifEmpty { "Song" })
+    val plain = first.substringBeforeLast('.').trim().take(200).ifEmpty { "Song" }
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    val title = songs.freeTitle(typed.orEmpty().trim().take(200).ifEmpty { plain })
     WhereScreen(
         "Import", songs, songs.filter { !it.readOnly }.namedIn(names.orEmpty()), "Add to", if (audio) "It will be called “$title”" else "You give it a name next",
         "It is added at the end. Your own pages and recordings stay as they are.", names != null, busy, onClose, { if (!busy) { busy = true; onChosen(it, title) } },
+        (typed ?: plain).takeIf { audio }, { typed = it },
     ) {
         Medal(if (audio) Icons.Play else Icons.Photos)
         Text(first + if (uris.size > 1) " and ${uris.size - 1} more" else "", Modifier.weight(1f), color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -287,12 +304,12 @@ fun ImportFilesScreen(uris: List<Uri>, songs: List<Song>, onClose: () -> Unit, o
 
 /**
  * “Where should it go?”: the song that matches ([mine]) if there is one, a new song, or any other song from the list.
- * With a match only the user knows what is right, so nothing is chosen for them.
+ * With a match only the user knows what is right, so nothing is chosen for them. A new song can get another [name] here.
  */
 @Composable
 private fun WhereScreen(
     title: String, songs: List<Song>, mine: Song?, join: String, newSong: String, note: String, ready: Boolean, busy: Boolean,
-    onClose: () -> Unit, onDone: (Song?) -> Unit, what: @Composable RowScope.() -> Unit,
+    onClose: () -> Unit, onDone: (Song?) -> Unit, name: String?, onName: (String) -> Unit, what: @Composable RowScope.() -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
@@ -313,8 +330,11 @@ private fun WhereScreen(
             item { Section("Where should it go?") }
             if (mine != null) item { Target("$join “${mine.title}”", "You already have this song: ${mine.summary()}", choice == mine.id, { picked = mine.id }) { Cover(mine, Modifier.size(Dim.coverWide, Dim.coverTall), Shapes.coverSmall) } }
             item {
-                Target("New song", newSong, choice == NEW, { picked = NEW }) {
-                    Box(Modifier.size(Dim.coverWide, Dim.coverTall), Alignment.Center) { Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.accent) }
+                Column(verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+                    Target("New song", newSong, choice == NEW, { picked = NEW }) {
+                        Box(Modifier.size(Dim.coverWide, Dim.coverTall), Alignment.Center) { Icon(Icons.Add, null, Modifier.size(Dim.icon), Ui.c.accent) }
+                    }
+                    if (choice == NEW && name != null) TextInput(name, { if (!busy) onName(it) }, "Name of the song")
                 }
             }
             if (others.isNotEmpty()) {
@@ -342,11 +362,11 @@ private fun WhereScreen(
     }
 }
 
-/** One place an import can go. */
+/** One place an import can go. Without [on] a tap chooses it at once. */
 @Composable
-private fun Target(title: String, about: String, on: Boolean, onPick: () -> Unit, picture: @Composable () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Shapes.card).background(Ui.c.card).border(Dim.stroke, if (on) Ui.c.accent else Ui.c.card, Shapes.card)
-        .selectable(on, role = Role.RadioButton, onClick = onPick).padding(Dim.s),
+internal fun Target(title: String, about: String, on: Boolean?, onPick: () -> Unit, picture: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Shapes.card).background(Ui.c.card).border(Dim.stroke, if (on == true) Ui.c.accent else Ui.c.card, Shapes.card)
+        .then(if (on == null) Modifier.clickable(role = Role.Button, onClick = onPick) else Modifier.selectable(on, role = Role.RadioButton, onClick = onPick)).padding(Dim.s),
     Arrangement.spacedBy(Dim.m), Alignment.CenterVertically,
 ) {
     picture()
@@ -354,5 +374,5 @@ private fun Target(title: String, about: String, on: Boolean, onPick: () -> Unit
         Text(title, color = Ui.c.text, style = Type.song, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(about, color = Ui.c.muted, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    TickMark(on)
+    if (on != null) TickMark(on)
 }

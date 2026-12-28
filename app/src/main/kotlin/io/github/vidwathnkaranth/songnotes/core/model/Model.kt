@@ -221,8 +221,14 @@ fun List<Song>.namedIn(files: List<String>): Song? {
 }
 
 /** [title], or “title (1)” and so on while a song with that name is already here. */
-fun List<Song>.freeTitle(title: String): String =
-    (sequenceOf(title) + generateSequence(1) { it + 1 }.map { "$title ($it)" }).first { name -> none { it.isCalled(name) } }
+fun List<Song>.freeTitle(title: String): String = freeTitles(listOf(title))[0]
+
+/** The same for songs that arrive together, which must not get the same name either. */
+fun List<Song>.freeTitles(titles: List<String>): List<String> {
+    fun plain(name: String) = name.trim().lowercase()
+    val taken = mapTo(mutableSetOf()) { plain(it.title) }
+    return titles.map { title -> (sequenceOf(title) + generateSequence(1) { it + 1 }.map { "$title ($it)" }).first { taken.add(plain(it)) } }
+}
 
 /** “Page 1”, “Lyrics”, “Page 2”: names follow the library order, so they mean the same page in every setlist. */
 fun Song.pageNames(): Map<String, String> {
