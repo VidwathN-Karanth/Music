@@ -73,6 +73,7 @@ import io.github.vidwathnkaranth.songnotes.core.design.ScreenTitle
 import io.github.vidwathnkaranth.songnotes.core.design.TextInput
 import io.github.vidwathnkaranth.songnotes.core.design.Type
 import io.github.vidwathnkaranth.songnotes.core.design.Ui
+import io.github.vidwathnkaranth.songnotes.core.design.scrollBar
 import io.github.vidwathnkaranth.songnotes.core.design.count
 import io.github.vidwathnkaranth.songnotes.core.design.setlistDate
 import io.github.vidwathnkaranth.songnotes.core.design.summary
@@ -128,7 +129,7 @@ fun SetlistScreen(
     val playable = order.any { byId[it.songId]?.shownWith(setlist.data.shows[it.songId])?.pages?.isNotEmpty() == true }
 
     Column(Modifier.fillMaxSize().then(if (wide) Modifier else Modifier.statusBarsPadding()).navigationBarsPadding()) {
-        LazyColumn(Modifier.weight(1f), list, PaddingValues(if (wide) Dim.xxl else Dim.gutter, Dim.s)) {
+        LazyColumn(Modifier.weight(1f).scrollBar(list), list, PaddingValues(if (wide) Dim.xxl else Dim.gutter, Dim.s)) {
             item(contentType = "head") {
                 Box(Modifier.padding(bottom = Dim.l)) {
                     Staff(Modifier.align(Alignment.TopEnd).offset(x = if (wide) Dim.xxl else Dim.gutter).padding(top = Dim.m).size(Dim.pageCardWide + Dim.xl, Dim.staffHead), SetlistTune, clefAt = null)

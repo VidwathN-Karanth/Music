@@ -243,7 +243,7 @@ fun LicencesScreen(onBack: () -> Unit) {
         Text(
             "Apache License 2.0: Kotlin and its libraries, AndroidX, Jetpack Compose, Media3 and Reorderable by Calvin Liang.\nhttps://www.apache.org/licenses/LICENSE-2.0\n\n" +
                 "MIT License: jsoup by Jonathan Hedley, which reads lyrics from web pages.\nhttps://jsoup.org/license\n\n" +
-                "Scan page uses Google’s ML Kit document scanner under the ML Kit terms.\n\n" +
+                "Scan page uses Google’s ML Kit document scanner under the ML Kit terms. The check for updates uses Google’s Play Core library under the Play Core terms.\n\n" +
                 "Fonts under the SIL Open Font License: Playfair Display, Figtree and Kalam. The treble clef comes from Noto Music.",
             Modifier.padding(vertical = Dim.l), color = Ui.c.text, style = Type.body,
         )

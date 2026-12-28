@@ -103,6 +103,8 @@ object Stage {
     val cropHandle = Color(0xFFF2C873)
     val cropEdge = Color(0xFF141210)
     val removed = Color(0xFFE0457B)
+    /** Marks a page that setlists show. It always lies on paper, so it is the same in both looks. */
+    val setlistDot = Color(0xFFD62828)
     val pen = Color(0xFF1D2A52)
     val redPen = Color(0xFF8C2030)
     val lyricPaper = Color(0xFFFFF5E0)
@@ -178,6 +180,10 @@ object Dim {
     val readerBar = 72.dp
     val readerTools = 88.dp
     val brightness = 72.dp
+    /** The arrows on stage, big enough to hit without looking. */
+    val stageArrow = 76.dp
+    val stageArrowIcon = 44.dp
+    val scrollBar = 5.dp
     val panelMax = 440.dp
     val timerLine = 3.dp
     val cropDot = 12.dp

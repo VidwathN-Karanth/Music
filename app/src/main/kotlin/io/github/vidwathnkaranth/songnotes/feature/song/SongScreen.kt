@@ -205,6 +205,11 @@ fun SongScreen(
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { app.library.setPicture(song.id, uri) }
     }
+    // Cancelling keeps the pages selected.
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val ids = picked
+        if (uri != null) { picked = emptySet(); scope.launch { app.library.exportPdf(song.id, uri) { it.id in ids } } }
+    }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) app.sound.startRecording(song.id) else app.library.say("Recording needs the microphone. You can allow it in the phone’s app settings.")
     }
@@ -289,7 +294,7 @@ fun SongScreen(
                 if (pages.isNotEmpty()) {
                     // The same height with and without the button, or the page would slip away under the finger that holds it.
                     Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (choosing) "${chosen.size} selected" else "Hold a page to select it, or hold and drag to move it.", Modifier.weight(1f), color = if (choosing) Ui.c.text else Ui.c.muted, style = Type.small)
+                        Text(if (choosing) "${chosen.size} selected" else "Hold a page to select it, or hold and drag to move it. A red dot means it shows in setlists.", Modifier.weight(1f), color = if (choosing) Ui.c.text else Ui.c.muted, style = Type.small)
                         if (choosing) {
                             if (chosen.size < song.pages.size) TextButton({ picked = song.pages.map { it.id }.toSet() }) { Text("Select all", color = Ui.c.accent, style = Type.tab) }
                             TextButton({ picked = emptySet() }) { Text("Done", color = Ui.c.accent, style = Type.tab) }
@@ -301,6 +306,8 @@ fun SongScreen(
         itemsIndexed(pages, { _, p -> p.id }, contentType = { _, _ -> "page" }) { i, page ->
             PageCell(
                 drag, page.id, i + 1, pages.size, pageHeight, app.library.uri(song, page.file), page.pdfPage, page.edit, note = if (page.scrolls) "Scrolls down" else null,
+                // Lyrics that scroll down are called a PDF everywhere in the app.
+                pdf = page.scrolls || !page.isLyrics && page.pdfPage != null,
                 menu = listOfNotNull(
                     MenuItem(if (page.isLyrics) "Edit lyrics" else "Edit page") { onEditPage(page) },
                     *sharing(page).toTypedArray(),
@@ -423,6 +430,10 @@ fun SongScreen(
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(Dim.s)) {
                     PickedButton("Show in setlists", Icons.Setlists, chosen.any { it.id in song.data.hidden }) { showChosen(true) }
                     PickedButton("Hide from setlists", Icons.HideFromSetlists, chosen.any { it.id !in song.data.hidden }) { showChosen(false) }
+                    PickedButton("Save as PDF", Icons.Pdf, true) {
+                        val what = chosen.singleOrNull()?.let { names[it.id] } ?: "${chosen.size} pages"
+                        savePdf.launch(LibraryStore.safeName("${song.title} $what").ifEmpty { "Song" } + ".pdf")
+                    }
                     PickedButton("Delete", Icons.Trash, true, Ui.c.record) { removing = chosen.map { it.id }.toSet() }
                 }
             } else if (!wide) BottomBar { MainButton("Open notes", { onRead(null) }, Modifier.fillMaxWidth(), enabled = pages.isNotEmpty()) }

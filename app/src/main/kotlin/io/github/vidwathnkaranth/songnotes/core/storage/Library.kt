@@ -295,10 +295,10 @@ class Library(
         }
     }
 
-    /** All notes and lyrics, or [only] the pages that came from one file, as a PDF: a copy other apps may read, or written [to] the place the user chose. */
-    suspend fun exportPdf(id: String, to: Uri? = null, only: String? = null): Uri? {
+    /** All notes and lyrics, or [only] some of the pages, in the order of the song, as a PDF: a copy other apps may read, or written [to] the place the user chose. */
+    suspend fun exportPdf(id: String, to: Uri? = null, only: (Page) -> Boolean = { true }): Uri? {
         val song = ready?.song(id) ?: return null
-        val pages = song.pages.filter { only == null || it.file == only }
+        val pages = song.pages.filter(only)
         return copying("Making the PDF") {
             try {
                 val file = exportFile(song.title + if (pages.all { it.isLyrics }) " Lyrics" else "", ".pdf")

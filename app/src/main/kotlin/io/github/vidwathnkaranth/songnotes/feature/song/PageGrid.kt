@@ -41,6 +41,7 @@ import io.github.vidwathnkaranth.songnotes.core.design.Icons
 import io.github.vidwathnkaranth.songnotes.core.design.MenuHost
 import io.github.vidwathnkaranth.songnotes.core.design.MenuItem
 import io.github.vidwathnkaranth.songnotes.core.design.PageThumb
+import io.github.vidwathnkaranth.songnotes.core.design.RecordDot
 import io.github.vidwathnkaranth.songnotes.core.design.Shapes
 import io.github.vidwathnkaranth.songnotes.core.design.Stage
 import io.github.vidwathnkaranth.songnotes.core.design.Type
@@ -56,12 +57,13 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> =
 /**
  * One page. Hold the picture to drag it to a new place; nothing else moves it.
  * The two lines open a menu, with the same moves as buttons for TalkBack and unsteady hands.
+ * A red dot in the corner means setlists show the page, and [pdf] puts a PDF sign in the other one.
  * Holding also calls [onHold]. While pages are being selected, [picked] is not null: a small box sits in the corner and a tap calls [onPick].
  */
 @Composable
 fun LazyGridItemScope.PageCell(
     state: ReorderableLazyGridState, id: String, number: Int, count: Int, height: Dp, uri: Uri, pdfPage: Int?, edit: Edit?,
-    note: String?, menu: List<MenuItem>, onOpen: (() -> Unit)?, onMove: (Int) -> Unit, onDropped: () -> Unit,
+    note: String?, menu: List<MenuItem>, pdf: Boolean = false, onOpen: (() -> Unit)?, onMove: (Int) -> Unit, onDropped: () -> Unit,
     name: String = "Page $number", shown: Boolean = true, picked: Boolean? = null, onPick: () -> Unit = {}, onHold: (() -> Unit)? = null,
 ) {
     ReorderableItem(state, id) { dragging ->
@@ -70,7 +72,7 @@ fun LazyGridItemScope.PageCell(
             else if (onOpen != null) Modifier.clickable(onClickLabel = "Open notes here", role = Role.Button, onClick = onOpen) else Modifier
             Box {
                 PageThumb(uri, pdfPage, edit, Modifier.fillMaxWidth().height(height).longPressDraggableHandle(onDragStarted = { onHold?.invoke() }, onDragStopped = onDropped).then(open).clearAndSetSemantics {
-                    contentDescription = name
+                    contentDescription = if (pdf) "$name, PDF" else name
                     val place = if (shown) "Shows in setlists" else "Not in setlists"
                     if (onHold != null) stateDescription = if (picked == null) place else if (picked) "Selected. $place" else "Not selected. $place"
                     if (picked != null) {
@@ -89,7 +91,18 @@ fun LazyGridItemScope.PageCell(
                     color = Stage.text, style = Type.small, textAlign = TextAlign.Center,
                 )
                 if (picked == true) Box(Modifier.matchParentSize().border(Dim.tab, Ui.c.accent, Shapes.page))
-                if (picked != null) Box(Modifier.align(Alignment.TopEnd).padding(Dim.xs)) { TickMark(picked) }
+                if (pdf) Row(
+                    Modifier.align(Alignment.TopStart).padding(Dim.xs).background(Stage.background.copy(alpha = .8f), Shapes.tag).padding(horizontal = Dim.xs).clearAndSetSemantics {},
+                    Arrangement.spacedBy(Dim.hair), Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Pdf, null, Modifier.size(Dim.l), Stage.text)
+                    Text("PDF", color = Stage.text, style = Type.segment)
+                }
+                Row(Modifier.align(Alignment.TopEnd).padding(Dim.xs), Arrangement.spacedBy(Dim.xs), Alignment.CenterVertically) {
+                    // Pages that are only being imported cannot be held, and have no place in setlists yet.
+                    if (shown && onHold != null) RecordDot(Stage.setlistDot)
+                    if (picked != null) TickMark(picked)
+                }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = Dim.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

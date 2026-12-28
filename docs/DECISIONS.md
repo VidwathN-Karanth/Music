@@ -43,6 +43,11 @@ Agreed with the owner in December 2026 unless marked otherwise.
 | Order of the library | Recently opened | The user's own order, kept in `library.json`. Hold a song and drag it, or let go for the menu. Every start of the app begins with it; a library that starts empty shows the newest first until the next start | Owner's choice |
 | Library and Setlists | Two tabs that swap | They lie side by side and slide with the finger | Owner's choice |
 | Writing on a page | Left for later | A pencil in the top bar of notes opened from the library, which shows after one tap on the page (“Edit page” has a gear, so the two are not mixed up): black, red, blue, green, four widths shown as lines above the colours, eraser, undo and redo. Setlists show the writing and offer no pencil. It is saved by itself in `song.json` as strokes drawn over the page, so the original file is never changed | Owner's choice. The plan had pen notes for a later version |
+| Turning on stage | Swipe, edge tap or pedal | Also a big arrow in each bottom corner, in setlists and wherever Stage lock is on. They follow the same shortest time between turns | Owner's choice |
+| Updates | Not planned | When the Play Store has a newer version, the library gives way to a screen that leads there. The Play Store on the phone is asked, so the app itself does not go online. It never covers open notes, typing or a recording. Without internet, or when the app was not installed from the Play Store, nothing is blocked | Owner's choice. A concert hall without internet must not stop the app |
+| Page cards | Name only | A red dot for pages that setlists show, a PDF sign for PDFs and scroll-down lyrics | Owner's choice |
+| Selected pages as PDF | Not planned | Save as PDF beside the other buttons for selected pages, in the order of the song | Owner's choice |
+| Scroll bar | None | Always visible in the library and the setlists while there is more than fits | Owner's choice |
 | Permissions | Asked when needed | Asked at first open, then a card with Fix in the library | Owner's choice |
 
 ## Fixed for good

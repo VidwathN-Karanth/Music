@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -65,6 +66,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -384,15 +386,17 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
 
         if (settings.timer) ProgressLine({ timerShare.floatValue }, Modifier.align(Alignment.BottomCenter), Stage.background, Stage.accent, Dim.timerLine)
 
-        if (locked) {
-            LockedFooter(number, total, next) { locked = false; controls = true }
-        } else if (next != null && !controls) {
-            Text("Next: $next", Modifier.align(Alignment.BottomEnd).padding(Dim.m).background(Stage.veil, Shapes.pill).padding(horizontal = Dim.m, vertical = Dim.s), color = Stage.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        // On stage: in a setlist, and wherever Stage lock is on. The bars take this place while they are open.
+        val stage = (isSetlist || locked) && !controls && sheet != null
+        if (stage) StageFooter(
+            size.width > size.height, if (next != null) "Next: $next" else if (locked) "$number of $total" else null,
+            canTurn = { dir -> scroller?.canStep(dir) == true || book.canTurn(dir) }, onTurn = { dir -> timerPaused = true; turn(dir) },
+            onUnlock = if (locked) { { locked = false; controls = true } } else null,
+        )
         if (settings.timer && timerPaused) {
             Text(
                 "Timer paused. Tap to go on",
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls || locked) toolsHeight + Dim.s else Dim.huge).clip(Shapes.pill)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (stage) Dim.stageArrow + Dim.xl + Dim.s else if (controls) toolsHeight + Dim.s else Dim.huge).clip(Shapes.pill)
                     .background(Stage.panel).clickable(role = Role.Button) { timerPaused = false }.padding(horizontal = Dim.l, vertical = Dim.m),
                 color = Stage.text, style = Type.small,
             )
@@ -559,41 +563,65 @@ private fun Tool(slim: Boolean, label: String, icon: ImageVector, onClick: () ->
     }
 }
 
-/** Hold for one second to unlock. Everything else on the screen only turns pages. */
+/**
+ * What lies over the notes on stage: a big arrow in each bottom corner, and between them the place and, while Stage lock is on, the unlock button.
+ * [onUnlock] is null while it is off. [wide] puts it all in one line.
+ */
 @Composable
-private fun BoxScope.LockedFooter(number: Int, total: Int, next: String?, onUnlock: () -> Unit) {
+private fun BoxScope.StageFooter(wide: Boolean, place: String?, canTurn: (dir: Int) -> Boolean, onTurn: (dir: Int) -> Unit, onUnlock: (() -> Unit)?) = Row(
+    Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(Dim.m),
+    Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
+) {
+    val label = @Composable {
+        if (place != null) Text(
+            place, Modifier.background(Stage.veil, Shapes.pill).padding(horizontal = Dim.m, vertical = Dim.xs),
+            color = Stage.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    StageArrow(Icons.Previous, "Previous page", canTurn(-1)) { onTurn(-1) }
+    if (wide) {
+        if (onUnlock != null) Unlock(onUnlock)
+        Box(Modifier.weight(1f), Alignment.CenterEnd) { label() }
+    } else Column(Modifier.weight(1f), Arrangement.spacedBy(Dim.xs), Alignment.CenterHorizontally) {
+        label()
+        if (onUnlock != null) Unlock(onUnlock)
+    }
+    StageArrow(Icons.Next, "Next page", canTurn(1)) { onTurn(1) }
+}
+
+/** Pale where the notes begin or end. It still takes the tap there, so nothing under it reacts. */
+@Composable
+private fun StageArrow(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(Dim.stageArrow).alpha(if (enabled) 1f else .35f).clip(CircleShape).background(Stage.veil).border(Dim.stroke, Stage.accent, CircleShape)
+        .clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+    Alignment.Center,
+) { Icon(icon, null, Modifier.size(Dim.stageArrowIcon), Stage.accent) }
+
+/** Hold for one second to unlock. */
+@Composable
+private fun Unlock(onUnlock: () -> Unit) {
     val held = remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     Row(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = Dim.m, vertical = Dim.m),
-        Arrangement.SpaceBetween, Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.heightIn(min = Dim.touch).clip(Shapes.pill).background(Stage.veil)
-                .drawBehind { drawRect(Stage.accent.copy(alpha = .35f), size = size.copy(width = size.width * held.floatValue)) }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown().consume()
-                        val job = scope.launch {
-                            for (i in 1..50) { delay(20); held.floatValue = i / 50f }
-                            onUnlock()
-                        }
-                        do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
-                        job.cancel(); held.floatValue = 0f
+        Modifier.heightIn(min = Dim.touch).clip(Shapes.pill).background(Stage.veil)
+            .drawBehind { drawRect(Stage.accent.copy(alpha = .35f), size = size.copy(width = size.width * held.floatValue)) }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    val job = scope.launch {
+                        for (i in 1..50) { delay(20); held.floatValue = i / 50f }
+                        onUnlock()
                     }
+                    do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+                    job.cancel(); held.floatValue = 0f
                 }
-                .clearAndSetSemantics { contentDescription = "Stage lock is on. Unlock"; onClick { onUnlock(); true } }
-                .padding(horizontal = Dim.m),
-            Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Lock, null, Modifier.size(Dim.iconSmall), Stage.accent)
-            Text("Hold to unlock", color = Stage.accent, style = Type.body)
-        }
-        Text(
-            if (next != null) "Next: $next" else "$number of $total",
-            Modifier.padding(start = Dim.m).background(Stage.veil, Shapes.pill).padding(horizontal = Dim.m, vertical = Dim.s),
-            color = Stage.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+            }
+            .clearAndSetSemantics { contentDescription = "Stage lock is on. Unlock"; onClick { onUnlock(); true } }
+            .padding(horizontal = Dim.m),
+        Arrangement.spacedBy(Dim.s), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Lock, null, Modifier.size(Dim.iconSmall), Stage.accent)
+        Text("Hold to unlock", color = Stage.accent, style = Type.body)
     }
 }
 

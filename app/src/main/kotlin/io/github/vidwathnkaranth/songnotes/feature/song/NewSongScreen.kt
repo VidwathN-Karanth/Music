@@ -175,7 +175,7 @@ fun rememberPageShare(song: Song): (Page) -> List<MenuItem> {
         listOfNotNull(
             MenuItem("Share as picture") { send(title, "image/jpeg") { library.exportPicture(song.id, page) } }.takeIf { !page.scrolls },
             MenuItem(if (page.isLyrics) "Share as PDF" else "Share whole PDF") {
-                send("Share PDF", "application/pdf") { library.exportPdf(song.id, only = page.file) }
+                send("Share PDF", "application/pdf") { library.exportPdf(song.id) { it.file == page.file } }
             }.takeIf { page.isLyrics || page.pdfPage != null },
         )
     }

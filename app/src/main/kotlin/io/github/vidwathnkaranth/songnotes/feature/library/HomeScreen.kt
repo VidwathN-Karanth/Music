@@ -102,6 +102,7 @@ import io.github.vidwathnkaranth.songnotes.core.design.Shapes
 import io.github.vidwathnkaranth.songnotes.core.design.TextInput
 import io.github.vidwathnkaranth.songnotes.core.design.Type
 import io.github.vidwathnkaranth.songnotes.core.design.Ui
+import io.github.vidwathnkaranth.songnotes.core.design.scrollBar
 import io.github.vidwathnkaranth.songnotes.core.design.VerticalLine
 import io.github.vidwathnkaranth.songnotes.core.design.count
 import io.github.vidwathnkaranth.songnotes.core.design.overline
@@ -185,7 +186,7 @@ fun HomeScreen(
                 if (!short) top()
                 val list = rememberLazyListState()
                 val drag = rememberReorderableLazyListState(list) { from, to -> holding.move(from.key, to.key) }
-                LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m), list) {
+                LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m).scrollBar(list), list) {
                     if (short) item("top") { top() }
                     if (onSetlists) {
                         items(setlists, { it.id }, { 1 }) { s -> PaneRow(null, s.title, setlistLine(s), s.id == shownSetlist, Modifier.clickable(role = Role.Button) { picked = s.id }) }
@@ -321,7 +322,7 @@ private fun SongGrid(holding: Holding, total: Int, query: String, onQuery: (Stri
         }
     }
     LazyVerticalGrid(
-        GridCells.Fixed(columns), Modifier.fillMaxSize(), state, PaddingValues(Dim.gutter, Dim.xs, Dim.gutter, Dim.huge * 2),
+        GridCells.Fixed(columns), Modifier.fillMaxSize().scrollBar(state), state, PaddingValues(Dim.gutter, Dim.xs, Dim.gutter, Dim.huge * 2),
         horizontalArrangement = Arrangement.spacedBy(Dim.m), verticalArrangement = Arrangement.spacedBy(Dim.gutter),
     ) {
         if (songs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { NoSongs(query) }
@@ -350,7 +351,8 @@ private fun NoSetlists() = EmptyNote("No setlists yet", "A setlist is the runnin
 
 @Composable
 private fun SetlistList(setlists: List<Setlist>, onSetlist: (String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Dim.gutter, Dim.m, Dim.gutter, Dim.huge * 2)) {
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, PaddingValues(Dim.gutter, Dim.m, Dim.gutter, Dim.huge * 2)) {
         if (setlists.isEmpty()) item { NoSetlists() }
         items(setlists, { it.id }, { 0 }) { s ->
             Row(

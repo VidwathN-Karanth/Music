@@ -51,6 +51,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -106,6 +110,25 @@ fun TickMark(on: Boolean) = Box(
         .border(Dim.stroke, if (on) Ui.c.accent else if (Ui.c.dark) CoverInk.cream else Ui.c.muted, Shapes.sheet),
     Alignment.Center,
 ) { if (on) Icon(Icons.Check, null, Modifier.size(Dim.dot), Ui.c.onAccent) }
+
+/** A bar at the right edge for as long as there is more than fits, so nobody misses what is further down. It only shows the place; the list is moved as always. */
+@Composable
+fun Modifier.scrollBar(list: ScrollableState): Modifier {
+    val color = Ui.c.accent; val track = Ui.c.line
+    return drawWithContent {
+        drawContent()
+        val at = list.scrollIndicatorState ?: return@drawWithContent
+        val hidden = at.contentSize - at.viewportSize
+        if (hidden <= 0 || at.viewportSize <= 0) return@drawWithContent
+        val wide = Dim.scrollBar.toPx()
+        val x = size.width - wide - Dim.xs.toPx()
+        val room = size.height - 2 * Dim.s.toPx()
+        val long = (room * at.viewportSize / at.contentSize).coerceAtLeast(Dim.huge.toPx()).coerceAtMost(room)
+        val y = Dim.s.toPx() + (room - long) * (at.scrollOffset.toFloat() / hidden).coerceIn(0f, 1f)
+        drawRoundRect(track, Offset(x, Dim.s.toPx()), Size(wide, room), CornerRadius(wide / 2))
+        drawRoundRect(color, Offset(x, y), Size(wide, long), CornerRadius(wide / 2))
+    }
+}
 
 /** An icon in a soft gold circle. */
 @Composable

@@ -14,6 +14,7 @@ scanner = "16.0.0"
 profileinstaller = "1.4.1"
 junit = "4.13.2"
 jsoup = "1.24.1"
+appUpdate = "2.1.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -33,6 +34,7 @@ reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reo
 document-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "scanner" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+app-update = { module = "com.google.android.play:app-update", version.ref = "appUpdate" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
