@@ -72,6 +72,7 @@ import io.github.vidwathnkaranth.songnotes.core.storage.Incoming
 import io.github.vidwathnkaranth.songnotes.core.storage.LibraryState
 import io.github.vidwathnkaranth.songnotes.feature.editor.EditorScreen
 import io.github.vidwathnkaranth.songnotes.feature.library.HomeScreen
+import io.github.vidwathnkaranth.songnotes.feature.listen.PlayerScreen
 import io.github.vidwathnkaranth.songnotes.feature.reader.ReaderScreen
 import io.github.vidwathnkaranth.songnotes.core.quiet.openQuietPermission
 import io.github.vidwathnkaranth.songnotes.feature.setlist.PickSongsScreen
@@ -112,6 +113,8 @@ sealed interface Route : NavKey {
     /** Writing on a page. [share] is how far down a long page is. */
     @Serializable data class Pen(val song: String, val page: String, val share: Float = 0f) : Route
     @Serializable data class Editor(val song: String, val page: String) : Route
+    /** The big player of the Listen section. */
+    @Serializable data object Player : Route
     @Serializable data object Settings : Route
     @Serializable data object Trash : Route
     @Serializable data object Licences : Route
@@ -276,7 +279,8 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
             entry<Route.Home> {
                 HomeScreen(
                     library, onSong = { open(Route.SongPage(it)) }, onSetlist = { open(Route.SetlistPage(it)) }, onSettings = { open(Route.Settings) },
-                    onImport = { app.draft = it; open(Route.Import()) }, onNewSong = { open(Route.NewSong) }, onImportSong = { open(Route.ImportSong(it.toString())) }, onNewSetlist = { open(Route.PickSongs()) }, made = made,
+                    onImport = { app.draft = it; open(Route.Import()) }, onNewSong = { open(Route.NewSong) }, onImportSong = { open(Route.ImportSong(it.toString())) }, onNewSetlist = { open(Route.PickSongs()) },
+                    onPlayer = { open(Route.Player) }, onNotes = { open(Route.Reader(song = it)) }, made = made,
                     detail = { song, setlist ->
                         if (song != null) library.song(song)?.let { Song(it, true, onBack = null) }
                         if (setlist != null) Setlist(setlist, true, null)
@@ -322,6 +326,10 @@ private fun Screens(activity: MainActivity, library: LibraryState.Ready, stack: 
                 val start = list?.data?.songs.orEmpty().take(r.place).count { library.song(it) != null }
                 ReaderScreen(songs, r.setlist != null, start, r.page, { back(r) }, onEdit = if (r.setlist == null) ::edit else null,
                     onPen = if (r.setlist == null) { song, page, share -> open(Route.Pen(song.id, page.id, share)) } else null)
+            }
+            entry<Route.Player> { r ->
+                val playing by app.sound.playing.collectAsStateWithLifecycle()
+                if (playing == null) Gone { back(r) } else PlayerScreen(library.songs, { back(r) }) { open(Route.Reader(song = it)) }
             }
             entry<Route.Pen> { r ->
                 val song = library.song(r.song)

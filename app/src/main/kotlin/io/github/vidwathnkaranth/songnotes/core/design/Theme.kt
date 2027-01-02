@@ -191,6 +191,7 @@ object Dim {
     val magnifier = 112.dp
     val editorPanel = 270.dp
     val welcomeArt = 430.dp
+    val playerCover = 380.dp
 }
 
 object Shapes {
@@ -214,6 +215,7 @@ object Motion {
     const val SCREEN = 220
     const val PAGE = 280
     const val SWAY = 140
+    const val BEAT = 420
 }
 
 @OptIn(ExperimentalTextApi::class)

@@ -2,4 +2,6 @@
 <resources>
     <!-- The name is temporary. Changing this line renames the app everywhere. -->
     <string name="app_name">Swaranjali</string>
+    <!-- The name of the notifications in the phone's settings. -->
+    <string name="sound_channel">Playing and recording</string>
 </resources>

@@ -54,5 +54,16 @@ object Icons {
     val Redo = line("M15 7l4.5 4.5L15 16M19 11.5h-9a5 5 0 0 0 0 10h3")
     val Eraser = line("M4 15l9.5-9.5 6 6L12 19H8zM9 10l6 6M12 19h8")
     val Trash = line("M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13")
+    val Note = line("M9 17.500V6l10.500-2v11.500" + circle(6.5f, 17.5f, 2.5f) + circle(17f, 15.5f, 2.5f))
+    val NextTrack = solid("M5.500 5l10 7-10 7zM16.500 5h2.500v14h-2.500z")
+    val PreviousTrack = solid("M18.500 5l-10 7 10 7zM5 5h2.500v14H5z")
+    private const val TEN = "M9.300 11.200l1.200-.9v5.200M12.600 12.900a1.350 2.600 0 1 0 2.700 0a1.350 2.600 0 1 0-2.700 0"
+    val Forward10 = line("M20 13a8 8 0 1 1-8-8h2M11.500 2l3 3-3 3$TEN", 1.5f)
+    val Back10 = line("M4 13a8 8 0 1 0 8-8h-2M12.500 2l-3 3 3 3$TEN", 1.5f)
+    val Shuffle = line("M4 7h3.500l8 10H20M4 17h3.500l2.200-2.700M13.300 9.700L15.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500")
+    private const val LOOP = "M5 11V9a2 2 0 0 1 2-2h12M16 4l3 3-3 3M19 13v2a2 2 0 0 1-2 2H5M8 14l-3 3 3 3"
+    val Repeat = line(LOOP)
+    val RepeatOne = line(LOOP + "M11.300 10.800l1.200-.9v4.200")
+    val Queue = line("M4 6h16M4 11h16M4 16h7M15 14l5.500 3.200-5.500 3.200z")
     val Gear = line("M10.2 5.3L10.4 2.7L13.6 2.7L13.8 5.3L15.5 6.0L17.4 4.3L19.7 6.6L18.0 8.6L18.7 10.2L21.3 10.4L21.3 13.6L18.7 13.8L18.0 15.4L19.7 17.4L17.4 19.7L15.5 18.0L13.8 18.7L13.6 21.3L10.4 21.3L10.2 18.7L8.6 18.0L6.6 19.7L4.3 17.4L6.0 15.4L5.3 13.8L2.7 13.6L2.7 10.4L5.3 10.2L6.0 8.5L4.3 6.6L6.6 4.3L8.5 6.0zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z")
 }

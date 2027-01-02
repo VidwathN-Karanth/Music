@@ -77,10 +77,15 @@ import io.github.vidwathnkaranth.songnotes.core.design.TickMark
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import io.github.vidwathnkaranth.songnotes.feature.listen.ListenList
+import io.github.vidwathnkaranth.songnotes.feature.listen.MiniPlayer
+import io.github.vidwathnkaranth.songnotes.feature.listen.PlayerScreen
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -145,33 +150,41 @@ fun arrange(songs: List<Song>, query: String, sort: Sort, opened: Map<String, Lo
     )
 }
 
+/** The three lists, in the order they lie side by side. */
+private const val LIBRARY = 0
+private const val SETLISTS = 1
+private const val LISTEN = 2
+
 /**
- * Library and Setlists. On a wide tablet the list stays on the left and [detail] fills the right side;
+ * Library, Setlists and Listen. On a wide tablet the list stays on the left and [detail] fills the right side;
  * otherwise [onSong] and [onSetlist] open their own screens.
  */
 @Composable
 fun HomeScreen(
     library: LibraryState.Ready, onSong: (String) -> Unit, onSetlist: (String) -> Unit, onSettings: () -> Unit,
-    onImport: (List<Incoming>) -> Unit, onNewSong: () -> Unit, onImportSong: (Uri) -> Unit, onNewSetlist: () -> Unit, made: MutableState<String?>, detail: @Composable (song: String?, setlist: String?) -> Unit,
+    onImport: (List<Incoming>) -> Unit, onNewSong: () -> Unit, onImportSong: (Uri) -> Unit, onNewSetlist: () -> Unit, onPlayer: () -> Unit, onNotes: (String) -> Unit, made: MutableState<String?>, detail: @Composable (song: String?, setlist: String?) -> Unit,
 ) {
     val app = LocalApp.current
     val settings = app.settings.state.collectAsStateWithLifecycle().value ?: return
-    var onSetlists by rememberSaveable { mutableStateOf(false) }
+    var section by rememberSaveable { mutableIntStateOf(LIBRARY) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf(settings.query) }
     // Every start of the app begins with the user's own order. Only a library that is still empty shows the newest song first.
     var sort by rememberSaveable { mutableStateOf(if (library.songs.isEmpty()) Sort.Added else Sort.Custom) }
     val scope = rememberCoroutineScope()
-    // On a phone the two lists lie side by side, and a swipe or a tab slides from one to the other.
-    val sections = rememberPagerState { 2 }
+    // On a phone the lists lie side by side, and a swipe or a tab slides from one to the next.
+    val sections = rememberPagerState { 3 }
     val still = LocalStillMotion.current
     fun show(section: Int) { scope.launch { if (still) sections.scrollToPage(section) else sections.animateScrollToPage(section) } }
     val expanded = LocalConfiguration.current.screenWidthDp >= Dim.expanded.value
     val songs = remember(library.songs, query, sort, settings.opened) { arrange(library.songs, query, sort, settings.opened) }
     val holding = rememberHolding(songs, movable = sort == Sort.Custom && query.isBlank())
     val setlists = remember(library.setlists) { library.setlists.sortedWith(compareBy(nullsLast()) { it.data.date }) }
+    val now by app.sound.playing.collectAsStateWithLifecycle()
+    val nowSong = now?.let { library.song(it.songId) }
+    val tracks = remember(library.songs, sort, settings.opened) { arrange(library.songs, "", sort, settings.opened).flatMap { s -> s.audio.map { s to it } } }
     // A setlist that was just made is the one to look at.
-    LaunchedEffect(made.value) { made.value?.let { onSetlists = true; picked = it; made.value = null; if (!expanded) show(1) } }
+    LaunchedEffect(made.value) { made.value?.let { section = SETLISTS; picked = it; made.value = null; if (!expanded) show(SETLISTS) } }
     fun search(text: String) { query = text; app.settings.update { it.copy(query = text) } }
     val pickSong = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) onImportSong(uri) }
     val export = rememberSongsExport()
@@ -180,70 +193,84 @@ fun HomeScreen(
         MainButton(if (chosen.isEmpty()) "Tap the songs to export" else "Export ${count(chosen.size, "song")}", { export(chosen) { holding.done() } }, modifier.fillMaxWidth(), Icons.Share.takeIf { chosen.isNotEmpty() }, chosen.isNotEmpty())
     }
     BackHandler(holding.choosing) { holding.done() }
-    LaunchedEffect(sections.settledPage, onSetlists) { if (onSetlists || sections.settledPage == 1) holding.done() }
+    LaunchedEffect(section) { if (section != LIBRARY) holding.done() }
     val sources = pageSources(onImport).filter { it.label == SCAN_PAGE } + MenuItem("Add song", onClick = onNewSong) + MenuItem("Import song") { pickSong.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
 
     if (expanded) {
-        val shownSong = if (onSetlists) null else picked?.takeIf { library.song(it) != null } ?: songs.firstOrNull()?.id
-        val shownSetlist = if (onSetlists) picked?.takeIf { library.setlist(it) != null } ?: setlists.firstOrNull()?.id else null
+        val shownSong = if (section != LIBRARY) null else picked?.takeIf { library.song(it) != null } ?: songs.firstOrNull()?.id
+        val shownSetlist = if (section == SETLISTS) picked?.takeIf { library.setlist(it) != null } ?: setlists.firstOrNull()?.id else null
         Row(Modifier.fillMaxSize().statusBarsPadding()) {
             Column(Modifier.width(Dim.listPane).fillMaxHeight().padding(horizontal = Dim.xl).navigationBarsPadding().padding(top = Dim.l, bottom = Dim.xl)) {
                 Header(onSettings)
                 val top = @Composable {
                     Column {
-                        Segments(listOf(false to "Library", true to "Setlists"), onSetlists, { onSetlists = it; picked = null }, Modifier.padding(vertical = Dim.m))
+                        Segments(listOf(LIBRARY to "Library", SETLISTS to "Setlists", LISTEN to "Listen"), section, { section = it; picked = null }, Modifier.padding(vertical = Dim.m))
                         PermissionCard(settings)
-                        if (!onSetlists) TextInput(query, ::search, "Search songs and tags", Modifier.padding(top = Dim.s), icon = Icons.Search, shape = Shapes.pill)
+                        if (section == LIBRARY) TextInput(query, ::search, "Search songs and tags", Modifier.padding(top = Dim.s), icon = Icons.Search, shape = Shapes.pill)
                     }
                 }
                 // A phone held wide has no room for this and the songs, so there it scrolls away with them.
                 val short = LocalConfiguration.current.screenHeightDp < Dim.medium.value
                 if (!short) top()
-                if (!onSetlists && songs.isNotEmpty()) CountRow(holding, library.songs.size) { }
+                if (section == LIBRARY && songs.isNotEmpty()) CountRow(holding, library.songs.size) { }
+                if (section == LISTEN) ListenList(tracks, Modifier.weight(1f).padding(top = Dim.m), PaddingValues(end = Dim.m), if (short) top else null, {}) { picked = it; section = LIBRARY }
                 val list = rememberLazyListState()
                 val drag = rememberReorderableLazyListState(list) { from, to -> holding.move(from.key, to.key) }
-                LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m).scrollBar(list), list) {
+                if (section != LISTEN) LazyColumn(Modifier.weight(1f).padding(vertical = Dim.m).scrollBar(list), list) {
                     if (short) item("top") { top() }
-                    if (onSetlists) {
+                    if (section == SETLISTS) {
                         items(setlists, { it.id }, { 1 }) { s -> PaneRow(null, s.title, setlistLine(s), s.id == shownSetlist, Modifier.clickable(role = Role.Button) { picked = s.id }) }
                     } else {
                         itemsIndexed(holding.songs, { _, s -> s.id }, { _, _ -> 0 }) { i, s ->
                             ReorderableItem(drag, s.id) { HoldSong(holding, s, i, { picked = s.id }) { PaneRow(s, s.title, s.summary(), s.id == shownSong, it, (s.id in holding.chosen).takeIf { holding.choosing }) } }
                         }
                     }
-                    if (!onSetlists && songs.isEmpty()) item { NoSongs(query) }
-                    if (onSetlists && setlists.isEmpty()) item { NoSetlists() }
+                    if (section == LIBRARY && songs.isEmpty()) item { NoSongs(query) }
+                    if (section == SETLISTS && setlists.isEmpty()) item { NoSetlists() }
                 }
-                if (onSetlists) MainButton("New setlist", onNewSetlist, Modifier.fillMaxWidth(), Icons.Add)
+                // In the Listen section the big player is beside the list.
+                val mini: @Composable (Modifier) -> Unit = { m -> now?.let { n -> nowSong?.let { MiniPlayer(n, it, { section = LISTEN; picked = null }, m.clip(Shapes.card)) } } }
+                if (section != LISTEN && !short) mini(Modifier.padding(bottom = Dim.m))
+                if (section == LISTEN) Unit
+                else if (section == SETLISTS) MainButton("New setlist", onNewSetlist, Modifier.fillMaxWidth(), Icons.Add)
                 else if (holding.choosing) exportButton(Modifier)
+                // A phone held wide has no height to spare, so the slim player shares the line of the plus.
+                else if (short && now != null) Row(horizontalArrangement = Arrangement.spacedBy(Dim.s), verticalAlignment = Alignment.CenterVertically) {
+                    mini(Modifier.weight(1f))
+                    MenuHost(sources) { AddSong(it) }
+                }
                 else MenuHost(sources, Modifier.align(Alignment.End)) { AddSong(it) }
             }
             VerticalLine()
-            Box(Modifier.weight(1f).fillMaxHeight()) { detail(shownSong, shownSetlist) }
+            Box(Modifier.weight(1f).fillMaxHeight()) { if (section == LISTEN) PlayerScreen(library.songs, null, onNotes) else detail(shownSong, shownSetlist) }
         }
     } else {
-        LaunchedEffect(sections.settledPage) { onSetlists = sections.settledPage == 1 }
-        val setlistsOpen = sections.currentPage == 1
+        // The phone may have been turned while another section was open beside the list.
+        LaunchedEffect(Unit) { sections.scrollToPage(section); snapshotFlow { sections.settledPage }.collect { section = it } }
+        val open = sections.currentPage
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize().padding(top = Dim.s)) {
                     Box(Modifier.padding(horizontal = Dim.gutter)) { Header(onSettings) }
                     Staff(Modifier.fillMaxWidth().height(Dim.staffHead))
-                    HorizontalPager(sections, Modifier.weight(1f), beyondViewportPageCount = 1) { section ->
+                    HorizontalPager(sections, Modifier.weight(1f), beyondViewportPageCount = 1) { at ->
                         Column(Modifier.fillMaxSize()) {
-                            if (section == 1) SetlistList(setlists, onSetlist)
+                            if (at == SETLISTS) SetlistList(setlists, onSetlist)
+                            else if (at == LISTEN) ListenList(tracks, Modifier.fillMaxSize(), PaddingValues(Dim.gutter, Dim.xs, Dim.gutter, Dim.xl), null, onPlayer, onSong)
                             else SongGrid(holding, library.songs.size, query, ::search, sort, { sort = it }, settings, onSong)
                         }
                     }
                 }
                 val fab = Modifier.align(Alignment.BottomEnd).padding(Dim.gutter)
-                if (setlistsOpen) Fab("New setlist", fab, onNewSetlist)
-                else if (!holding.choosing) MenuHost(sources, fab) { AddSong(it) }
+                if (open == SETLISTS) Fab("New setlist", fab, onNewSetlist)
+                else if (open == LIBRARY && !holding.choosing) MenuHost(sources, fab) { AddSong(it) }
             }
+            if (!holding.choosing) now?.let { n -> nowSong?.let { MiniPlayer(n, it, onPlayer) } }
             if (holding.choosing) Box(Modifier.background(Ui.c.background).navigationBarsPadding()) { BottomBar { exportButton(Modifier) } }
             else Row(Modifier.fillMaxWidth().background(Ui.c.card.copy(alpha = .6f)).overline().navigationBarsPadding().height(Dim.navBar)) {
-                NavItem("Library", Icons.Library, !setlistsOpen, Modifier.weight(1f)) { show(0) }
-                NavItem("Setlists", Icons.Setlists, setlistsOpen, Modifier.weight(1f)) { show(1) }
+                NavItem("Library", Icons.Library, open == LIBRARY, Modifier.weight(1f)) { show(LIBRARY) }
+                NavItem("Setlists", Icons.Setlists, open == SETLISTS, Modifier.weight(1f)) { show(SETLISTS) }
+                NavItem("Listen", Icons.Note, open == LISTEN, Modifier.weight(1f)) { show(LISTEN) }
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.vidwathnkaranth.songnotes.core.quiet.Quiet
 import io.github.vidwathnkaranth.songnotes.core.render.PageRenderer
 import io.github.vidwathnkaranth.songnotes.core.settings.SettingsStore
+import io.github.vidwathnkaranth.songnotes.core.sound.SongArt
 import io.github.vidwathnkaranth.songnotes.core.sound.Sound
 import io.github.vidwathnkaranth.songnotes.core.storage.Incoming
 import io.github.vidwathnkaranth.songnotes.core.storage.Library
@@ -32,7 +33,7 @@ class App : Application() {
         settings = SettingsStore(this, scope)
         renderer = PageRenderer(this)
         library = Library(this, scope, settings, renderer)
-        sound = Sound(this, scope, library)
+        sound = Sound(this, scope, library, SongArt(scope, library, renderer))
         quiet = Quiet(this, scope)
 
         quiet.off()

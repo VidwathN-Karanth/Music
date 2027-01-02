@@ -55,6 +55,9 @@ Agreed with the owner in December 2026 unless marked otherwise.
 
 - Package ID: `io.github.vidwathnkaranth.songnotes`. Changing it makes a different app on the phone.
 - Signing key: outside the repository. Losing it means nobody can update without uninstalling.
+| Listen section | Recordings only inside their song | Third section on the home page, since 1.1.0. One row for every recording, in the order of the song cards; links and videos never. A tap plays it and the ones after it, in a big player with 10 seconds back and forward, previous, next, shuffle, repeat and a queue that can be changed. A slim player stays at the bottom of the home page | Owner's choice. The idea of playing Spotify and YouTube links in the same row is paused |
+| Opening another song | Stops the recording | Still so for a recording started inside a song. Music started in the Listen section goes on. Opening a setlist always stops it | Owner's choice |
+| Lock screen buttons | A plain notification | Media3 session (`media3-session`, `PlayerService`): previous, next, 10 seconds and the song's cover, also for headphone buttons. `SoundService` is now only for recording | Needed to change songs with the screen off |
 
 ## Things worth knowing
 
@@ -70,3 +73,5 @@ Agreed with the owner in December 2026 unless marked otherwise.
 - Android 10 calls the inside of Documents `home:…`, other versions `primary:Documents/…`. `SafTree.create` therefore compares names, not whole ids. Up to 1.0.5 no library could be made there on Android 10.
 - The folder picker of Android 10 hides the internal storage and opens at Downloads, whose folders cannot be used. `rememberFolderPicker` therefore starts from `StorageVolume.createOpenDocumentTreeIntent()`, which shows it.
 - Do Not Disturb uses the app's own rule, so leaving the notes, or a crash, never leaves the phone silent.
+- A damaged or missing recording is skipped. After three in a row the player stops, because then the whole folder is probably gone, such as a removed memory card.
+- `PlayQueue` knows nothing about Android, so it can be tested alone. `Sound.arrange` copies its order into the player around the recording that plays, without a gap in the sound.

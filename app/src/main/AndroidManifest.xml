@@ -81,6 +81,16 @@
         <service
             android:name=".core.sound.SoundService"
             android:exported="false"
-            android:foregroundServiceType="microphone|mediaPlayback" />
+            android:foregroundServiceType="microphone" />
+
+        <!-- Music in the background, with its buttons on the lock screen and on headphones. Media3 looks for it by this action. -->
+        <service
+            android:name=".core.sound.PlayerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -19,19 +19,28 @@ import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import io.github.vidwathnkaranth.songnotes.App
 import io.github.vidwathnkaranth.songnotes.MainActivity
 import io.github.vidwathnkaranth.songnotes.R
 import io.github.vidwathnkaranth.songnotes.core.model.AudioTrack
 import io.github.vidwathnkaranth.songnotes.core.model.Song
 import io.github.vidwathnkaranth.songnotes.core.storage.Library
+import io.github.vidwathnkaranth.songnotes.core.storage.LibraryState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -40,72 +49,206 @@ import java.nio.ByteBuffer
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** What is loaded in the player. [playing] is false while paused. */
-data class NowPlaying(val songId: String, val track: AudioTrack, val playing: Boolean)
+/**
+ * What is loaded in the player. [playing] is false while paused. [jump] changes when the place in the recording jumps.
+ * [listening]: started in the Listen section, so it goes on while other songs are opened.
+ */
+data class NowPlaying(val songId: String, val track: AudioTrack, val playing: Boolean, val listening: Boolean = false, val jump: Int = 0)
 data class NowRecording(val songId: String, val startedAt: Long)
 
 /**
- * Playing and recording. Nothing here ever starts by itself: [toggle] and [startRecording] are only
+ * Playing and recording. Nothing here ever starts by itself: [toggle], [listen] and [startRecording] are only
  * called from a button. Call everything from the main thread.
  */
-class Sound(private val context: Context, private val scope: CoroutineScope, private val library: Library) {
+class Sound(private val context: Context, private val scope: CoroutineScope, private val library: Library, private val art: SongArt) {
     private val _playing = MutableStateFlow<NowPlaying?>(null)
     val playing: StateFlow<NowPlaying?> = _playing.asStateFlow()
+    private val _queue = MutableStateFlow(PlayQueue())
+    /** What plays now and after it. Empty while nothing is loaded. */
+    val queue: StateFlow<PlayQueue> = _queue.asStateFlow()
+    private val _repeat = MutableStateFlow(Repeat.Off)
+    val repeat: StateFlow<Repeat> = _repeat.asStateFlow()
     private val _recording = MutableStateFlow<NowRecording?>(null)
     val recording: StateFlow<NowRecording?> = _recording.asStateFlow()
 
     private var player: ExoPlayer? = null
+    /** Shows the player to Android: the lock screen, headphones and the notification. */
+    var session: MediaSession? = null
+        private set
+    private var keys = 0L
+    private var failed = 0
     val position get() = player?.currentPosition ?: 0
     val duration get() = player?.duration?.takeIf { it > 0 } ?: _playing.value?.track?.durationMs ?: 0
 
+    init {
+        // A recording that was renamed or deleted in the library changes in the queue too.
+        scope.launch { library.state.collect { if (it is LibraryState.Ready && player != null) follow(it.songs) } }
+    }
+
     // ---- playing ----
 
+    /** One recording alone, from the song it belongs to. It stops when another song is opened. */
     fun toggle(song: Song, track: AudioTrack) {
-        val now = _playing.value
-        if (now?.track?.id == track.id && player != null) {
-            if (now.playing) player?.pause() else player?.play()
-            return
-        }
+        if (_playing.value?.track?.id == track.id && player != null) playPause()
+        else start(PlayQueue(queued(listOf(song to track))), listening = false)
+    }
+
+    /** The Listen section: [tracks] one after another, beginning with [from], or in a mixed order. */
+    fun listen(tracks: List<Pair<Song, AudioTrack>>, from: AudioTrack? = null, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val items = queued(tracks)
+        val at = if (from != null) tracks.indexOfFirst { it.second.id == from.id }.coerceAtLeast(0) else if (shuffle) items.indices.random() else 0
+        start(PlayQueue(items, at).shuffle(shuffle), listening = true)
+    }
+
+    private fun queued(tracks: List<Pair<Song, AudioTrack>>) = tracks.map { (song, track) -> Queued(keys++, song.id, track) }
+
+    private fun start(new: PlayQueue, listening: Boolean) {
+        val now = new.now ?: return
         val p = player ?: newPlayer().also { player = it }
-        _playing.value = NowPlaying(song.id, track, true)
-        p.setMediaItem(MediaItem.fromUri(library.uri(song, track.file)))
+        failed = 0
+        // A single recording plays once. The choice made in the Listen section stays for the next time there.
+        p.repeatMode = if (listening) modeOf(_repeat.value) else Player.REPEAT_MODE_OFF
+        _queue.value = new
+        _playing.value = NowPlaying(now.songId, now.track, true, listening)
+        p.setMediaItems(new.items.map(::item), new.at, 0)
         p.prepare()
         p.play()
     }
 
+    private fun item(q: Queued): MediaItem {
+        val song = library.ready?.song(q.songId)
+        val about = MediaMetadata.Builder().setTitle(song?.title).setArtist(q.track.label).setArtworkUri(SongArt.uri(q.songId)).build()
+        return MediaItem.Builder().setMediaId("${q.key}").setUri(song?.let { library.uri(it, q.track.file) }).setMediaMetadata(about).build()
+    }
+
     private fun newPlayer() = ExoPlayer.Builder(context).setAudioAttributes(
         AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true,
-    ).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build().apply {
+    ).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).setSeekBackIncrementMs(SKIP).setSeekForwardIncrementMs(SKIP).build().apply {
         addListener(object : Player.Listener {
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = update()
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (playWhenReady) keepPlaying(); update() }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) { pause(); seekTo(0) }
+                if (state == Player.STATE_READY) failed = 0
+                // The end of the queue: back to its beginning, waiting for Play.
+                if (state == Player.STATE_ENDED) { pause(); seekTo(0, 0) }
                 update()
             }
-            override fun onPlayerError(error: PlaybackException) {
-                library.say("This recording could not be played. Its file may be missing or damaged.")
-                stopPlaying()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                mediaItem?.mediaId?.toLongOrNull()?.let { key -> _queue.update { it.playing(key) } }
+                update()
             }
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                _playing.update { it?.copy(jump = it.jump + 1) }
+            }
+            override fun onPlayerError(error: PlaybackException) = skipBroken()
         })
+        session = MediaSession.Builder(context, this).setBitmapLoader(CacheBitmapLoader(art)).setSessionActivity(openApp(context)).setMediaButtonPreferences(
+            listOf(
+                // Previous and next keep their place beside Play. These two go outside them.
+                CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10).setDisplayName("Back 10 seconds").setPlayerCommand(Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
+                CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10).setDisplayName("Forward 10 seconds").setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
+            ),
+        ).build()
+    }
+
+    private fun keepPlaying() {
+        try {
+            context.startService(Intent(context, PlayerService::class.java))
+        } catch (_: IllegalStateException) {
+            // Started from the background, which Android refuses. The music plays while the app stays open.
+        }
+    }
+
+    /** A missing or damaged file must not end the whole queue. After three in a row something else is wrong, such as a removed memory card. */
+    private fun skipBroken() {
+        val p = player ?: return
+        val more = p.hasNextMediaItem() && p.repeatMode != Player.REPEAT_MODE_ONE
+        if (!more || ++failed >= 3) {
+            library.say("This recording could not be played. Its file may be missing or damaged.")
+            return stopPlaying()
+        }
+        library.say("“${_playing.value?.track?.label}” was skipped. Its file may be missing or damaged.")
+        p.seekToNextMediaItem()
+        p.prepare()
     }
 
     private fun update() {
-        val on = player?.playWhenReady == true && player?.playbackState != Player.STATE_ENDED
-        _playing.value = _playing.value?.copy(playing = on)
-        keepAlive()
+        val p = player ?: return
+        val now = _queue.value.now ?: return
+        _playing.update { it?.copy(songId = now.songId, track = now.track, playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED) }
     }
 
+    fun playPause() { player?.run { if (playWhenReady) pause() else play() } }
     fun seek(fraction: Float) { player?.seekTo((duration * fraction).toLong()) }
+    fun seekTo(ms: Long) { player?.seekTo(ms) }
+    fun back10() { player?.seekBack() }
+    fun forward10() { player?.seekForward() }
+
+    /** Like every music app: the beginning of this recording first, and the one before it when pressed right away. */
+    fun previous() { player?.seekToPrevious() }
+    fun next() { player?.seekToNextMediaItem() }
+
+    fun playFromQueue(key: Long) {
+        player?.seekTo(_queue.value.items.indexOfFirst { it.key == key }.takeIf { it >= 0 } ?: return, 0)
+        player?.play()
+    }
+
+    fun setRepeat(to: Repeat) {
+        _repeat.value = to
+        player?.repeatMode = modeOf(to)
+        _playing.update { it?.copy(listening = true) }
+    }
+
+    private fun modeOf(repeat: Repeat) = when (repeat) {
+        Repeat.Off -> Player.REPEAT_MODE_OFF
+        Repeat.All -> Player.REPEAT_MODE_ALL
+        Repeat.One -> Player.REPEAT_MODE_ONE
+    }
+
+    fun shuffle(on: Boolean) = arrange(_queue.value.shuffle(on))
+    fun removeFromQueue(key: Long) = arrange(_queue.value.without(key))
+    fun orderNext(keys: List<Long>) = arrange(_queue.value.orderNext(keys))
+
+    /** [soon]: right after this one. Otherwise at the end. Starts playing when nothing is loaded. */
+    fun addToQueue(song: Song, track: AudioTrack, soon: Boolean) {
+        if (player == null) return listen(listOf(song to track))
+        arrange(_queue.value.add(queued(listOf(song to track)), soon))
+        _playing.update { it?.copy(listening = true) }
+    }
+
+    /** Puts everything around the recording that plays now into the new order, without a gap in the sound. */
+    private fun arrange(new: PlayQueue) {
+        val p = player ?: return
+        if (new.items != _queue.value.items) {
+            val at = p.currentMediaItemIndex
+            p.removeMediaItems(at + 1, p.mediaItemCount)
+            p.removeMediaItems(0, at)
+            p.addMediaItems(new.next.map(::item))
+            p.addMediaItems(0, new.items.take(new.at).map(::item))
+        }
+        _queue.value = new
+    }
+
+    private fun follow(songs: List<Song>) {
+        val old = _queue.value
+        val new = old.refreshed(songs) ?: return stopPlaying()
+        if (new == old) return
+        if (new.items.size < old.items.size) arrange(new) else _queue.value = new
+        update()
+    }
 
     fun stopPlaying() {
         _playing.value = null
+        _queue.value = PlayQueue()
+        context.stopService(Intent(context, PlayerService::class.java))
+        session?.release()
+        session = null
         player?.release()
         player = null
-        keepAlive()
     }
 
-    /** Moving to a different song ends playback; opening the same song's notes does not. */
-    fun openedSong(id: String) { if (_playing.value?.let { it.songId != id } == true) stopPlaying() }
+    /** Opening a different song ends a recording that was started inside a song. What was started in the Listen section goes on. */
+    fun openedSong(id: String) { if (_playing.value?.let { it.songId != id && !it.listening } == true) stopPlaying() }
 
     // ---- recording ----
 
@@ -209,55 +352,53 @@ class Sound(private val context: Context, private val scope: CoroutineScope, pri
         }
     }
 
-    /** Android only lets sound and the microphone continue off-screen with a visible notification. */
+    /** Android only lets the microphone continue off-screen with a visible notification. */
     private fun keepAlive() {
         val intent = Intent(context, SoundService::class.java)
-        val label = when {
-            _recording.value != null -> "Recording"
-            _playing.value?.playing == true -> _playing.value!!.track.label
-            else -> { context.stopService(intent); return }
-        }
-        intent.putExtra(SoundService.LABEL, label).putExtra(SoundService.MIC, _recording.value != null)
+        if (_recording.value == null) { context.stopService(intent); return }
         try {
-            // Not startForegroundService: that one crashes when play and pause are pressed very quickly.
+            // Not startForegroundService: that one crashes when the button is pressed twice very quickly.
             context.startService(intent)
         } catch (_: IllegalStateException) {
-            // Started from the background, which Android refuses. Sound continues while the app is open.
+            // Started from the background, which Android refuses. Recording continues while the app is open.
         }
     }
 }
 
-/** Only holds the notification. The work is in [Sound]. */
+private const val SKIP = 10_000L
+private const val CHANNEL = "sound"
+
+private fun openApp(context: Context) = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+/** Only holds the notification of a running recording. The work is in [Sound]. */
 class SoundService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val mic = intent?.getBooleanExtra(MIC, false) == true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Playing and recording", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, getString(R.string.sound_channel), NotificationManager.IMPORTANCE_LOW),
         )
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_status)
-            .setContentTitle(intent?.getStringExtra(LABEL) ?: getString(R.string.app_name))
-            .setContentText(if (mic) "The microphone is on" else "Playing")
-            .setContentIntent(open).setOngoing(true).build()
-        val type = when {
-            !mic -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            Build.VERSION.SDK_INT >= 30 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            else -> 0
-        }
+            .setSmallIcon(R.drawable.ic_status).setContentTitle("Recording").setContentText("The microphone is on")
+            .setContentIntent(openApp(this)).setOngoing(true).build()
         try {
-            ServiceCompat.startForeground(this, 1, notification, type)
+            ServiceCompat.startForeground(this, 1, notification, if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         } catch (_: RuntimeException) {
             stopSelf()
         }
         return START_NOT_STICKY
     }
+}
 
-    companion object {
-        const val LABEL = "label"
-        const val MIC = "mic"
-        private const val CHANNEL = "sound"
+/** Keeps the music going while the app is in the background, with the buttons on the lock screen. Media3 does the work. */
+class PlayerService : MediaSessionService() {
+    override fun onCreate() {
+        super.onCreate()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider(this, { 2 }, CHANNEL, R.string.sound_channel).apply { setSmallIcon(R.drawable.ic_status) },
+        )
+        (application as App).sound.session?.let(::addSession)
     }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = (application as App).sound.session
 }

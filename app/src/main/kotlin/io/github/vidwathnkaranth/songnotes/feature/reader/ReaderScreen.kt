@@ -199,7 +199,8 @@ fun ReaderScreen(songs: List<Song>, isSetlist: Boolean, startSong: Int, startPag
     val songId = sheet?.song?.id
     LaunchedEffect(songId) {
         if (songId != null) {
-            app.sound.openedSong(songId)
+            // A concert is no place for recordings, wherever they were started.
+            if (isSetlist) app.sound.stopPlaying() else app.sound.openedSong(songId)
             app.settings.update { it.copy(opened = it.opened + (songId to System.currentTimeMillis())) }
         }
     }

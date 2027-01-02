@@ -465,7 +465,7 @@ fun SongScreen(
     dropping?.let { track ->
         Ask("Delete “${track.label}”?", "The recording goes to the trash for ${LibraryStore.TRASH_DAYS} days.", "Delete", {
             dropping = null
-            app.sound.stopPlaying()
+            if (app.sound.playing.value?.track?.id == track.id) app.sound.stopPlaying()
             app.library.removeAudio(song.id, track)
         }, { dropping = null })
     }

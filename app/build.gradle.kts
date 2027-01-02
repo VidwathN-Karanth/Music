@@ -24,8 +24,8 @@ android {
         applicationId = "io.github.vidwathnkaranth.songnotes"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.0.9"
+        versionCode = 21
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.nav3.ui)
     implementation(libs.datastore)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
     implementation(libs.serialization.json)
     implementation(libs.reorderable)
     implementation(libs.document.scanner)

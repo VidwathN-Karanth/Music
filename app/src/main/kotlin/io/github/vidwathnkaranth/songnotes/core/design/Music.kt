@@ -19,7 +19,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
@@ -28,7 +33,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.min
@@ -140,20 +147,37 @@ fun Staff(modifier: Modifier = Modifier, notes: List<Note> = Overture, clefAt: D
 /** The colour a song keeps, whatever its title becomes. */
 fun clothOf(id: String) = CoverInk.cloths[id.hashCode().mod(CoverInk.cloths.size)]
 
+/** A song's drawn cover at one size, ready to be drawn again and again. */
+private class DrawnCover(id: String, title: String, size: Size, density: Density) {
+    private val ribbon = with(density) {
+        val gap = min(size.height * .09f, (if (size.width > Dim.welcomeArt.toPx() / 2) 13 else 10).dp.toPx())
+        Ribbon(size, tuneOf(title), gap, size.height * .07f, id.hashCode().mod(6).toFloat(), size.height * .56f, size.width * .06f)
+    }
+    private val cloth = Brush.linearGradient(clothOf(id).toList(), Offset.Zero, Offset(size.width, size.height))
+    private val lamp = Brush.radialGradient(listOf(CoverInk.light, CoverInk.light.copy(alpha = 0f)), Offset(size.width * .28f, 0f), size.width * .7f)
+    private val ruled = Brush.linearGradient(listOf(CoverInk.lines, CoverInk.lines))
+
+    fun DrawScope.draw() {
+        drawRect(cloth); drawRect(lamp)
+        with(ribbon) { draw(ruled, CoverInk.cream, CoverInk.cream) }
+    }
+}
+
 /** A song's drawn cover. */
 @Composable
-fun Cover(id: String, title: String, modifier: Modifier = Modifier, shape: Shape = Shapes.cover) {
-    val (light, dark) = clothOf(id)
+fun Cover(id: String, title: String, modifier: Modifier = Modifier, shape: Shape = Shapes.cover) =
     Box(modifier.clearAndSetSemantics { }.clip(shape).drawWithCache {
-        val gap = min(size.height * .09f, (if (size.width > Dim.welcomeArt.toPx() / 2) 13 else 10).dp.toPx())
-        val ribbon = Ribbon(size, tuneOf(title), gap, size.height * .07f, id.hashCode().mod(6).toFloat(), size.height * .56f, size.width * .06f)
-        val cloth = Brush.linearGradient(listOf(light, dark), Offset.Zero, Offset(size.width, size.height))
-        val lamp = Brush.radialGradient(listOf(CoverInk.light, CoverInk.light.copy(alpha = 0f)), Offset(size.width * .28f, 0f), size.width * .7f)
-        onDrawBehind {
-            drawRect(cloth); drawRect(lamp)
-            with(ribbon) { draw(Brush.linearGradient(listOf(CoverInk.lines, CoverInk.lines)), CoverInk.cream, CoverInk.cream) }
-        }
+        val cover = DrawnCover(id, title, size, this)
+        onDrawBehind { with(cover) { draw() } }
     })
+
+/** The same cover as a picture, for Android's lock screen. */
+fun drawnCover(id: String, title: String, side: Int): Bitmap {
+    val picture = ImageBitmap(side, side)
+    val size = Size(side.toFloat(), side.toFloat())
+    val density = Density(side / (Dim.welcomeArt.value / 2))
+    CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(picture), size) { with(DrawnCover(id, title, size, density)) { draw() } }
+    return picture.asAndroidBitmap()
 }
 
 /** The background of the whole app: a stage light from above. */
